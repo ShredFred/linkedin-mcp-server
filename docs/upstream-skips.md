@@ -41,3 +41,4 @@ it and remove its line.
 | 2026-12-01 | `6c2dc3fc09e1` | fix(tools): Name write targets without URLs (#1539) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `2385bbbb9a8f` | feat(jobs): Resume search_jobs from an offset (#1521) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `e2eeaae2a1cc` | fix(messaging): Read search text after rows attach (#1526) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `23cc592c2755` | feat(messaging): Name the zone of message times (#1524) | resolver gave no verdict (exit 1) |
