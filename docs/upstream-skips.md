@@ -30,3 +30,4 @@ it and remove its line.
 | 2026-12-01 | `8724f42066a4` | feat(search): Add connection_of to search_people (#1358) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `5de115efc314` | fix(references): Unwrap redirects without a trailing slash (#1491) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `ddcc26ae9343` | fix(references): Decode redirect targets once (#1498) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `b847cc6ed35f` | fix(config): Refuse unreadable trace and update settings (#1501) | resolver gave no verdict (exit 1) |
