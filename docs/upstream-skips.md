@@ -28,3 +28,4 @@ it and remove its line.
 | 2026-12-01 | `cc678dece6a1` | refactor(config): Declare each setting once in a table (#1484) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `f6c8966abbf6` | test(errors): Require a code on every tool error (#1485) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `8724f42066a4` | feat(search): Add connection_of to search_people (#1358) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `5de115efc314` | fix(references): Unwrap redirects without a trailing slash (#1491) | resolver gave no verdict (exit 1) |
