@@ -39,3 +39,4 @@ it and remove its line.
 | 2026-12-01 | `7dedf0e5f18a` | feat(login): Sign in to LinkedIn inside the chat (#1534) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `1b8134b5b1ed` | feat(tools): Confirm LinkedIn writes in the client (#1538) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `6c2dc3fc09e1` | fix(tools): Name write targets without URLs (#1539) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `2385bbbb9a8f` | feat(jobs): Resume search_jobs from an offset (#1521) | resolver gave no verdict (exit 1) |
