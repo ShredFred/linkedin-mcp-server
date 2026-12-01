@@ -26,3 +26,4 @@ it and remove its line.
 | 2026-12-01 | `e28807237eab` | fix(tools): Refuse bad input before the browser (#1429) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `12cac13fa21f` | test(messaging): Drive send deadline stalls by clock (#1482) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `cc678dece6a1` | refactor(config): Declare each setting once in a table (#1484) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `f6c8966abbf6` | test(errors): Require a code on every tool error (#1485) | resolver gave no verdict (exit 1) |
