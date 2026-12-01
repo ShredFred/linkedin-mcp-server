@@ -45,3 +45,4 @@ it and remove its line.
 | 2026-12-01 | `26d2dc4f44d7` | feat(feed): Add max_scrolls to get_feed (#1530) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `1e0a736694c8` | test(properties): Judge tool input before the browser (#1556) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `417773c24cd1` | fix(person): Load all skills with wheel scroll (#1562) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `0ba3979060c3` | feat(posts): Add chronological post sorting (#1507) | resolver gave no verdict (exit 1) |
