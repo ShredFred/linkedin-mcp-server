@@ -52,3 +52,4 @@ it and remove its line.
 | 2026-12-01 | `94d46bbcfa45` | feat(jobs): Add submit_easy_apply tool (#1427) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `c698c8a35819` | fix(person): Wait for the main page's lazy cards (#1569) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `874b078b3e6e` | feat(jobs): Read and answer the redesigned Easy Apply dialog (#1577) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `532b049f52bb` | fix(messaging): Refuse a blank message search (#1576) | resolver gave no verdict (exit 1) |
