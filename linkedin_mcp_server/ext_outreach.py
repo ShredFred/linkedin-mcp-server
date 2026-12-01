@@ -431,11 +431,12 @@ PACE_TEMP_RAISES: dict[str, dict[str, Any]] = {
         # countries and target industries. Doubled (80/400 -> 160/800), not
         # more: the 200/1100 raise of Oct 2026 ran three weeks without a
         # LinkedIn warning, so 160/day stays below a measured-safe level.
-        # Falls back to PACE_BUDGETS by itself on 2026-11-25 (local date).
+        # Operator 2026-12-01: renewed for another event harvest week.
+        # Falls back to PACE_BUDGETS by itself on 2026-12-08 (local date).
         "day": 160,
         "week": 800,
-        "until": "2026-11-24",
-        "reason": "operator 2026-11-17: doubled for the event backfill",
+        "until": "2026-12-07",
+        "reason": "operator 2026-12-01: renewed for the event harvest",
     },
 }
 
