@@ -24,3 +24,4 @@ it and remove its line.
 | 2026-12-01 | `f3d3729bdc6d` | ci(release): Sync versions before merge (#1473) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `993143fa6ed7` | feat(tools): Load optional tools from a remote catalog (#1475) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `e28807237eab` | fix(tools): Refuse bad input before the browser (#1429) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `12cac13fa21f` | test(messaging): Drive send deadline stalls by clock (#1482) | resolver gave no verdict (exit 1) |
