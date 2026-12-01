@@ -34,3 +34,4 @@ it and remove its line.
 | 2026-12-01 | `12a48afc9a65` | fix(references): Unwrap links behind /safety/go (#1504) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `61e2a6b0d630` | fix(references): Read job routes with one grammar (#1508) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `bd70fd8e5731` | test(daemon): Drive timing tests by events and clocks (#1535) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `c88a8da8788e` | feat(http)!: Require a bearer token beyond loopback (#1518) | resolver gave no verdict (exit 1) |
