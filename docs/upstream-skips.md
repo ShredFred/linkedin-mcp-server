@@ -48,3 +48,4 @@ it and remove its line.
 | 2026-12-01 | `0ba3979060c3` | feat(posts): Add chronological post sorting (#1507) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `e5d97bf94570` | chore(deps): Update ty to 0.0.112 (#1565) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `64965da6917a` | test(http-token): Fail only the token file's fstat (#1571) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `50fc533c9d48` | fix(config): Read choice options like their variables (#1570) | resolver gave no verdict (exit 1) |
