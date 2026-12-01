@@ -43,3 +43,4 @@ it and remove its line.
 | 2026-12-01 | `e2eeaae2a1cc` | fix(messaging): Read search text after rows attach (#1526) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `23cc592c2755` | feat(messaging): Name the zone of message times (#1524) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `26d2dc4f44d7` | feat(feed): Add max_scrolls to get_feed (#1530) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `1e0a736694c8` | test(properties): Judge tool input before the browser (#1556) | resolver gave no verdict (exit 1) |
