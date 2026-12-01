@@ -22,3 +22,4 @@ it and remove its line.
 | 2026-11-08 | `b1f18e9371e7` | test(jobs): Expire the read deadline after Next (#1444) | resolver gave no verdict (exit 1) |
 | 2026-11-08 | `7787ece951f6` | test(jobs): Cover the Easy Apply close shield (#1445) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `f3d3729bdc6d` | ci(release): Sync versions before merge (#1473) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `993143fa6ed7` | feat(tools): Load optional tools from a remote catalog (#1475) | resolver gave no verdict (exit 1) |
