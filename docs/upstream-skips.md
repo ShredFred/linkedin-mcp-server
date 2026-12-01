@@ -32,3 +32,4 @@ it and remove its line.
 | 2026-12-01 | `ddcc26ae9343` | fix(references): Decode redirect targets once (#1498) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `b847cc6ed35f` | fix(config): Refuse unreadable trace and update settings (#1501) | resolver gave no verdict (exit 1) |
 | 2026-12-01 | `12a48afc9a65` | fix(references): Unwrap links behind /safety/go (#1504) | resolver gave no verdict (exit 1) |
+| 2026-12-01 | `61e2a6b0d630` | fix(references): Read job routes with one grammar (#1508) | resolver gave no verdict (exit 1) |
