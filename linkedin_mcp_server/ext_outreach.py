@@ -432,11 +432,15 @@ PACE_TEMP_RAISES: dict[str, dict[str, Any]] = {
         # more: the 200/1100 raise of Oct 2026 ran three weeks without a
         # LinkedIn warning, so 160/day stays below a measured-safe level.
         # Operator 2026-12-01: renewed for another event harvest week.
+        # Operator 2026-12-03: one extra day budget today (320); the week is
+        # widened to 1100 (the Oct 2026 level that ran without a warning) so
+        # the extra day is not taken back from the following days.
         # Falls back to PACE_BUDGETS by itself on 2026-12-08 (local date).
         "day": 160,
-        "week": 800,
+        "week": 1100,
+        "days": {"2026-12-03": 320},
         "until": "2026-12-07",
-        "reason": "operator 2026-12-01: renewed for the event harvest",
+        "reason": "operator 2026-12-03: extra day for the event harvest",
     },
 }
 
@@ -452,7 +456,8 @@ def pace_budget(action: str, now: datetime | None = None) -> dict[str, int]:
         except (KeyError, ValueError):
             return base  # unreadable end date: never an open-ended raise
         if today <= until:
-            return {"day": int(raise_["day"]), "week": int(raise_["week"])}
+            day = (raise_.get("days") or {}).get(today.isoformat(), raise_["day"])
+            return {"day": int(day), "week": int(raise_["week"])}
     return base
 
 
