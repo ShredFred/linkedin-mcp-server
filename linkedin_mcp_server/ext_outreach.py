@@ -386,7 +386,9 @@ PACE_BUDGETS: dict[str, dict[str, int]] = {
     "event_invite": {"day": 25, "week": 150},
     "withdraw": {"day": 30, "week": 150},
     "message": {"day": MESSAGES_PER_DAY_MAX, "week": MESSAGES_PER_WEEK_MAX},
-    "search": {"day": 80, "week": 400},
+    # Operator 2026-12-04: permanently raised from 80/400 to 120/600, still
+    # below the 160/day that ran for weeks without a LinkedIn warning.
+    "search": {"day": 120, "week": 600},
     "page_read": {"day": 300, "week": 1500},
     # InMail spends a paid credit and reaches a stranger. 5/20 was an agent's
     # cautious start value (2026-09-30), never an operator decision; in the
@@ -435,12 +437,14 @@ PACE_TEMP_RAISES: dict[str, dict[str, Any]] = {
         # Operator 2026-12-03: one extra day budget today (320); the week is
         # widened to 1100 (the Oct 2026 level that ran without a warning) so
         # the extra day is not taken back from the following days.
+        # Operator 2026-12-04: another extra day (300) to finish the backfill;
+        # week widened to 1400 so the rolling window does not block it.
         # Falls back to PACE_BUDGETS by itself on 2026-12-08 (local date).
         "day": 160,
-        "week": 1100,
-        "days": {"2026-12-03": 320},
+        "week": 1400,
+        "days": {"2026-12-03": 320, "2026-12-04": 300},
         "until": "2026-12-07",
-        "reason": "operator 2026-12-03: extra day for the event harvest",
+        "reason": "operator 2026-12-04: extra day for the event harvest",
     },
 }
 

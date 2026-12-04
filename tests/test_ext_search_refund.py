@@ -104,10 +104,11 @@ def test_backfill_raise_doubles_until_2026_11_24_then_falls_back(monkeypatch):
     )
     monkeypatch.setattr(outreach, "PACE_TEMP_RAISES", ast.literal_eval(node.value))
     assert outreach.pace_budget("search", datetime(2026, 11, 24, 23).astimezone()) == {
-        "day": 2 * outreach.PACE_BUDGETS["search"]["day"],
+        "day": outreach.PACE_TEMP_RAISES["search"]["day"],
         "week": outreach.PACE_TEMP_RAISES["search"]["week"],
     }
     assert outreach.pace_budget("search", datetime(2026, 12, 3, 12).astimezone())["day"] == 320
+    assert outreach.pace_budget("search", datetime(2026, 12, 4, 12).astimezone())["day"] == 300
     assert (
         outreach.pace_budget("search", datetime(2026, 12, 8, 0, 5).astimezone())
         == outreach.PACE_BUDGETS["search"]
