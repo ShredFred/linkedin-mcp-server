@@ -56,7 +56,7 @@ a page-owning collaborator.
 | `link_metadata` | `JOB_PATH_RE`, `RawReference`, `Reference`, `ReferenceKind`, `build_references()`, `choose_reference_text()`, `classify_link()`, `clean_heading()`, `clean_label()`, `dedupe_references()`, `derive_context()`, `normalize_reference()`, `normalize_url()` | `browser-free` |
 | `message_sender` | `MessageSender` | `page-owning` |
 | `navigation` | `PageNavigator`, `RATE_LIMIT_DEFAULT_WAIT`, `RATE_LIMIT_MAX_WAIT`, `RATE_LIMIT_MIN_WAIT`, `WaitUntil`, `assert_linkedin_destination()`, `is_linkedin_auth_path()`, `is_linkedin_host()`, `raise_if_rate_limited_response()` | `page-owning` |
-| `person` | `PersonReader` | `page-owning` |
+| `person` | `PersonReader`, `resolve_self_slug()`, `slug_source()` | `page-owning` |
 | `posts` | `PostSearch` | `browser-free` |
 | `profile_page` | `MessageTarget`, `MessageTargetResolution`, `ProfilePageReader`, `ReadMessageTarget` | `browser-free` |
 | `search_urls` | `CONTENT_DATE_POSTED_MAP`, `CONTENT_TYPE_MAP`, `EXPERIENCE_LEVEL_MAP`, `JOB_DATE_POSTED_MAP`, `JOB_TYPE_MAP`, `NETWORK_TOKENS`, `PEOPLE_GEO_IDS`, `SORT_BY_MAP`, `WORK_TYPE_MAP`, `build_company_search_url()`, `build_content_search_url()`, `build_job_search_url()`, `build_people_search_url()`, `resolve_people_geo_ids()` | `browser-free` |

@@ -13,7 +13,7 @@ from linkedin_mcp_server.tools import ext_profile as tp
 
 
 def test_profile_edit_is_a_paced_visible_write() -> None:
-    assert outreach.PACE_BUDGETS["profile_edit"] == {"day": 6, "week": 20}
+    assert outreach.PACE_BUDGETS["profile_edit"] == {"day": 10, "week": 40}
     assert "profile_edit" in outreach.PACE_WRITE_KINDS
 
 

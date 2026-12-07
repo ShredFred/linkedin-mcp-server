@@ -28,6 +28,13 @@ from linkedin_mcp_server.state_home import state_home
 from typing import Any, Callable, Iterable
 
 LEDGER_ENV = "LINKEDIN_MCP_LEDGER"
+# Budgets are counted per signed-in account (operator 2026-12-07: two members
+# use the fork over time and must not share one budget). The key is the
+# vanity slug get_my_profile resolved last, stored next to the ledger;
+# LINKEDIN_MCP_ACCOUNT overrides it. Rows written before 2026-12-07 carry no
+# account and count for every account (conservative, ages out in 7 days).
+ACCOUNT_ENV = "LINKEDIN_MCP_ACCOUNT"
+ACCOUNT_FILE = "signed-in-account.json"
 
 MESSAGES_PER_DAY_DEFAULT = 30
 MESSAGES_PER_DAY_MAX = 40
@@ -202,9 +209,49 @@ class Ledger:
                     raise LedgerCorrupt(self.path, number)
         return rows
 
+    # -- account key (2026-12-07) ----------------------------------------------
+
+    def account_path(self) -> Path:
+        return self.path.parent / ACCOUNT_FILE
+
+    def account(self) -> str | None:
+        """Ledger key of the signed-in account, or None when unknown."""
+        configured = os.environ.get(ACCOUNT_ENV, "").strip()
+        if configured:
+            return recipient_key(configured)
+        try:
+            data = json.loads(self.account_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        slug = data.get("slug") if isinstance(data, dict) else None
+        if not isinstance(slug, str) or not slug.strip() or slug.strip().lower() == "me":
+            return None
+        return recipient_key(slug)
+
+    def remember_account(self, slug: str | None) -> None:
+        """Store the slug get_my_profile resolved; 'me' or empty is ignored."""
+        if not slug or slug.strip().strip("/").lower() == "me":
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.account_path().with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps(
+                {
+                    "slug": recipient_key(slug),
+                    "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                }
+            ),
+            encoding="utf-8",
+        )
+        os.replace(tmp, self.account_path())
+
     def append(self, row: dict[str, Any]) -> dict[str, Any]:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         row = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), **row}
+        if "account" not in row:
+            account = self.account()
+            if account:
+                row["account"] = account
         # Two MCP instances append to the same file. On Windows "a" mode is a
         # seek-to-end plus write, not an atomic append: without a lock two
         # rows can interleave, or one process seals the other's half-written
@@ -413,7 +460,8 @@ PACE_BUDGETS: dict[str, dict[str, int]] = {
     "repost_undo": {"day": 3, "week": 10},
     # Editing the signed-in member's own profile (2026-11-11): intro fields,
     # custom button, featured links. Visible to everyone, rare by design.
-    "profile_edit": {"day": 6, "week": 20},
+    # Operator 2026-12-07: per account (see ACCOUNT_ENV), at least 10 a day.
+    "profile_edit": {"day": 10, "week": 40},
     # One CV item (position, education, certificate, language, project, ...)
     # created, changed or deleted through apply_profile_cv or
     # edit_profile_section (2026-11-11). Separate from profile_edit because a
@@ -421,7 +469,9 @@ PACE_BUDGETS: dict[str, dict[str, int]] = {
     # at 6/day would spread one coherent change over a week and leave the
     # profile half migrated in between. The network-notify switch is held
     # off, so an item is not broadcast; the cap still bounds a runaway loop.
-    "profile_cv_edit": {"day": 30, "week": 60},
+    # Operator 2026-12-07: 2-3 complete CV rewrites a day per account (one is
+    # about 30-40 item writes), so 120/day and 400/week.
+    "profile_cv_edit": {"day": 120, "week": 400},
 }
 # Dated temporary raises (operator, 2026-10-13: full event search; raised again
 # 2026-10-14 to finish sooner). Each entry applies through its "until" day
@@ -745,6 +795,11 @@ class Pacer:
     def _events(self) -> list[tuple[str, datetime, int]]:
         """One ledger read: (action, started, units) for everything that counts."""
         rows = self.ledger.rows()
+        account = self.ledger.account()
+        if account:
+            # Another account's rows never count here; rows without an account
+            # (written before 2026-12-07) count for every account.
+            rows = [r for r in rows if r.get("account") in (None, account)]
         latest: dict[str, dict[str, Any]] = {}
         events: list[tuple[str, datetime, int]] = []
         canary = recipient_key(DEFAULT_CANARY)
@@ -979,6 +1034,7 @@ class Pacer:
             "writes_today": self._writes_today(events),
             "writes_per_day": PACE_WRITE_TOTAL_PER_DAY,
             "ledger": str(self.ledger.path),
+            "account": self.ledger.account(),
         }
         if code_stale():
             out["stale_code"] = (

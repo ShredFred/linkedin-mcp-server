@@ -124,6 +124,11 @@ CONFIGURATION = [
         "Outreach ledger: every write attempt, its outcome and the pacer bookings.",
     ),
     (
+        "LINKEDIN_MCP_ACCOUNT",
+        "slug from the last `get_my_profile`",
+        "Pacer account key: budgets are counted per account.",
+    ),
+    (
         "LINKEDIN_MCP_NOTES",
         "~/.linkedin-mcp/contact-notes.json",
         "Local contact keywords and notes (`set_contact_note`).",
@@ -152,7 +157,12 @@ SAFETY_MODEL = [
     "before anything is loaded. The upstream read tools book too: profile reads "
     "`profile_view`, searches `search` (one unit per result page), feed, "
     "company, job, post and inbox pages `page_read`; a read that fails before "
-    "LinkedIn answered gives its units back.",
+    "LinkedIn answered gives its units back. Budgets count per signed-in "
+    "account: `get_my_profile` stores the resolved vanity slug next to the "
+    "ledger (`signed-in-account.json`), every booking carries it, and another "
+    "account's bookings never reduce this one's budget. When `/in/me/` does "
+    "not redirect, `get_my_profile` takes the slug from the canonical link or "
+    "the \"Public profile & URL\" box.",
     "**Read-back.** Messages, posts, comments, invitations and reposts are read "
     "back from the page; only a confirmed read-back counts as `verified`.",
     "**Unguarded upstream writes are hidden.** The fork's guarded tools take "

@@ -408,7 +408,10 @@ class PersonReader:
         username = match.group(1) if match else "me"
         logger.debug("get_my_profile resolved username=%r from %s", username, real_url)
 
-        return await self.read_person(
+        canonical: str | None = None
+        if username == "me":
+            canonical = await self._canonical_profile_url()
+        result = await self.read_person(
             username,
             sections if sections is not None else {"main_profile"},
             callbacks=callbacks,
@@ -419,6 +422,27 @@ class PersonReader:
             # nowhere else.
             allow_self_alias=True,
         )
+        if username == "me":
+            # 2026-12-07: the /in/me/ redirect does not always land on the vanity
+            # URL (the page stays on /in/me/). Callers that check which account
+            # is signed in need the real slug, so fall back to the canonical
+            # link, then to the "Public profile & URL" box of the own profile.
+            slug = resolve_self_slug(result.get("sections"), canonical)
+            if slug:
+                result["url"] = f"https://www.linkedin.com/in/{slug}/"
+                result["self_slug_source"] = slug_source(result.get("sections"), canonical)
+        return result
+
+    async def _canonical_profile_url(self) -> str | None:
+        """href of <link rel=canonical> on the current page; None when unreadable."""
+        try:
+            href = await self._session.page.evaluate(
+                "() => { const l = document.querySelector('link[rel=canonical]');"
+                " return l ? l.href : null; }"
+            )
+        except Exception:  # noqa: BLE001 - best effort, never fails the read
+            return None
+        return href if isinstance(href, str) else None
 
     async def get_sidebar_profiles(self, username: str) -> dict[str, Any]:
         """Extract profile links from sidebar sections on a LinkedIn profile page.
@@ -579,3 +603,41 @@ class PersonReader:
         if section_errors:
             result["section_errors"] = section_errors
         return result
+
+
+_PUBLIC_URL_LABEL = re.compile(
+    r"(?:Öffentliches Profil und URL|Public profile (?:&|and) URL)\s*"
+    r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/([^/\s?#]+)",
+    re.IGNORECASE,
+)
+_IN_SLUG = re.compile(r"linkedin\.com/in/([^/\s?#\"']+)", re.IGNORECASE)
+
+
+def _slug_from_canonical(canonical: str | None) -> str | None:
+    m = _IN_SLUG.search(canonical or "")
+    if m and m.group(1).lower() != "me":
+        return m.group(1)
+    return None
+
+
+def _slug_from_sections(sections: Any) -> str | None:
+    if not isinstance(sections, dict):
+        return None
+    for text in sections.values():
+        m = _PUBLIC_URL_LABEL.search(text) if isinstance(text, str) else None
+        if m and m.group(1).lower() != "me":
+            return m.group(1)
+    return None
+
+
+def resolve_self_slug(sections: Any, canonical: str | None) -> str | None:
+    """Real vanity slug of the signed-in member when /in/me/ did not redirect."""
+    return _slug_from_canonical(canonical) or _slug_from_sections(sections)
+
+
+def slug_source(sections: Any, canonical: str | None) -> str | None:
+    if _slug_from_canonical(canonical):
+        return "canonical"
+    if _slug_from_sections(sections):
+        return "public_profile_url"
+    return None

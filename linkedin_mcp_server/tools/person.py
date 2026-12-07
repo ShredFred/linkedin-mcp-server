@@ -395,8 +395,25 @@ def register_person_tools(
         )
         if is_refusal(result):
             return result
+        _remember_signed_in_account(result)
 
         if unknown:
             result["unknown_sections"] = unknown
 
         return result
+
+
+def _remember_signed_in_account(result: Any) -> None:
+    """Key the pacer ledger to the signed-in member (per-account budgets, 2026-12-07)."""
+    import re as _re
+
+    from linkedin_mcp_server.ext_outreach import Ledger
+
+    url = result.get("url") if isinstance(result, dict) else None
+    m = _re.search(r"/in/([^/?#]+)", str(url or ""))
+    if not m or m.group(1).lower() == "me":
+        return
+    try:
+        Ledger.default().remember_account(m.group(1))
+    except Exception:  # noqa: BLE001 - never fails the read
+        logger.warning("could not store the signed-in account key", exc_info=True)

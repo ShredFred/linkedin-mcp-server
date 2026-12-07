@@ -100,7 +100,7 @@
 >
 > - **Dry run first.** Every write tool does nothing visible without `confirm=true` / `confirm_send=true`; the dry run reports what it would do.
 > - **Ledger before the click.** An attempt is written to the ledger before the action and closed with its outcome after a read-back. The same text never goes to the same person twice, and an attempt whose outcome is unclear (`unknown`, `unverified`) blocks a retry.
-> - **Pacer.** Each action kind has a daily and a rolling 7-day budget plus a daily total of visible actions (`pace_status`); a spent budget refuses before anything is loaded. The upstream read tools book too: profile reads `profile_view`, searches `search` (one unit per result page), feed, company, job, post and inbox pages `page_read`; a read that fails before LinkedIn answered gives its units back.
+> - **Pacer.** Each action kind has a daily and a rolling 7-day budget plus a daily total of visible actions (`pace_status`); a spent budget refuses before anything is loaded. The upstream read tools book too: profile reads `profile_view`, searches `search` (one unit per result page), feed, company, job, post and inbox pages `page_read`; a read that fails before LinkedIn answered gives its units back. Budgets count per signed-in account: `get_my_profile` stores the resolved vanity slug next to the ledger (`signed-in-account.json`), every booking carries it, and another account's bookings never reduce this one's budget. When `/in/me/` does not redirect, `get_my_profile` takes the slug from the canonical link or the "Public profile & URL" box.
 > - **Read-back.** Messages, posts, comments, invitations and reposts are read back from the page; only a confirmed read-back counts as `verified`.
 > - **Unguarded upstream writes are hidden.** The fork's guarded tools take the upstream names `send_message` and `connect_with_person` (dry run unless `confirm_send=true`); the unguarded upstream originals are not registered. `LINKEDIN_MCP_ALLOW_UPSTREAM_WRITES=1` exposes them as `send_message_unguarded` / `connect_with_person_unguarded`, for upstream debugging only.
 >
@@ -113,6 +113,7 @@
 > | `LINKEDIN_MCP_INVITE_NOTE_MAX` | 200 | Longest invitation note `connect_with_person` accepts (at most 300). |
 > | `LINKEDIN_MCP_ALLOW_UPSTREAM_WRITES` | unset | `1` also registers the unguarded upstream write tools as `send_message_unguarded` / `connect_with_person_unguarded`. Leave unset. |
 > | `LINKEDIN_MCP_LEDGER` | ~/.linkedin-mcp/outreach-ledger.jsonl | Outreach ledger: every write attempt, its outcome and the pacer bookings. |
+> | `LINKEDIN_MCP_ACCOUNT` | slug from the last `get_my_profile` | Pacer account key: budgets are counted per account. |
 > | `LINKEDIN_MCP_NOTES` | ~/.linkedin-mcp/contact-notes.json | Local contact keywords and notes (`set_contact_note`). |
 > | `LINKEDIN_MCP_ENGAGERS_SEEN` | ~/.linkedin-mcp/engagers-seen.json | Which post engagers were already reported (`only_new`). |
 > | `LINKEDIN_MCP_JOB_WATCH` | ~/.linkedin-mcp/job-watch.json | Saved searches and companies for `job_watch`. |

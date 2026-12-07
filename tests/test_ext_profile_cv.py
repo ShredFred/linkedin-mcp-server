@@ -56,9 +56,9 @@ def _item(values, href="/in/erika-beispiel/edit/forms/position/1/"):
 
 
 def test_cv_budget_is_paced_write() -> None:
-    assert outreach.PACE_BUDGETS["profile_cv_edit"] == {"day": 30, "week": 60}
+    assert outreach.PACE_BUDGETS["profile_cv_edit"] == {"day": 120, "week": 400}
     assert "profile_cv_edit" in outreach.PACE_WRITE_KINDS
-    assert outreach.PACE_BUDGETS["profile_edit"] == {"day": 6, "week": 20}
+    assert outreach.PACE_BUDGETS["profile_edit"] == {"day": 10, "week": 40}
 
 
 def test_load_and_check_valid_cv() -> None:
