@@ -148,12 +148,49 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
             (!element.querySelector('section') || ownsHeading(element))
     );
     if (!section) return {status: 'unresolved'};
+    // Fork extension: a suggestion rail ("Weitere Profile für Sie") can sit
+    // inside the card section without a section of its own, so its people's
+    // Message links and name headings counted as the card's and made the
+    // action ambiguous. The rail is the widest block around its heading that
+    // does not reach the card's own name; its anchors and headings are
+    // dropped. The name is the first visible h1, else h2, else h3.
+    const nameHeading = ['h1', 'h2', 'h3']
+        .map(tag =>
+            Array.from(section.querySelectorAll(tag)).find(
+                heading => visible(heading) && !upsellHeading(heading)
+            )
+        )
+        .find(Boolean);
+    const railBlocks = nameHeading
+        ? Array.from(
+              section.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')
+          )
+              .filter(heading => suggestionPattern.test(labelOf(heading)))
+              .map(heading => {
+                  let block = heading;
+                  while (
+                      block.parentElement &&
+                      block.parentElement !== section &&
+                      !block.parentElement.contains(nameHeading)
+                  ) {
+                      block = block.parentElement;
+                  }
+                  return block;
+              })
+              .filter(block => !block.contains(nameHeading))
+        : [];
+    const inRail = element => railBlocks.some(block => block.contains(element));
     const headings = Array.from(section.querySelectorAll('h1, h2, h3')).filter(
-        heading => visible(heading) && !upsellHeading(heading)
+        heading => visible(heading) && !upsellHeading(heading) && !inRail(heading)
     );
     const ownComposeAnchors = Array.from(
         section.querySelectorAll('a[href*="/messaging/compose/"]')
-    ).filter(anchor => visible(anchor) && anchor.closest('section') === section);
+    ).filter(
+        anchor =>
+            visible(anchor) &&
+            anchor.closest('section') === section &&
+            !inRail(anchor)
+    );
     const visibleComposeAnchors = ownComposeAnchors.filter(
         anchor => !upsellAnchor(anchor)
     );

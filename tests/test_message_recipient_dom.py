@@ -298,6 +298,67 @@ class TestProfileMessageTargetDom:
 
         assert result["status"] == "unavailable"
 
+    # December 2026: the "Weitere Profile für Sie" rail rendered inside the
+    # card section without a section of its own; its first-degree people's
+    # Message links made the top-card action ambiguous.
+    @staticmethod
+    def _card_with_rail(head: str) -> str:
+        return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+          <main><section>
+            <div class="head">{head}</div>
+            <div class="rail">
+              <div><h2>Weitere Profile für Sie</h2></div>
+              <ul>
+                <li><h3>Erika Beispiel</h3>
+                  <a href="/messaging/compose/?recipient=OTHERA">Nachricht</a></li>
+                <li><h3>Max Muster</h3>
+                  <a href="/messaging/compose/?recipient=OTHERB">Nachricht</a></li>
+              </ul>
+            </div>
+          </section></main>
+        </body></html>
+        """
+
+    async def test_head_button_wins_over_rail_buttons(self, dom_page):
+        await _set_composer_content(
+            dom_page,
+            self._card_with_rail(
+                '<h1>Test User</h1>'
+                '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
+            ),
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] == "resolved"
+        assert result["displayName"] == "Test User"
+        assert result["composeHrefs"] == ["/messaging/compose/?recipient=ACoAAB"]
+
+    async def test_two_head_buttons_stay_unresolved(self, dom_page):
+        await _set_composer_content(
+            dom_page,
+            self._card_with_rail(
+                '<h1>Test User</h1>'
+                '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
+                '<a href="/messaging/compose/?recipient=ACoAAC">Nachricht</a>'
+            ),
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] == "unresolved"
+
+    async def test_head_without_button_never_takes_rail_button(self, dom_page):
+        await _set_composer_content(
+            dom_page,
+            self._card_with_rail("<h1>Test User</h1><button>Folgen</button>"),
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] != "resolved"
+        assert "composeHrefs" not in result
+
     async def test_top_card_without_its_name_yet_is_unresolved(self, dom_page):
         await _set_composer_content(
             dom_page,
