@@ -516,3 +516,52 @@ def test_any_part_hitting_the_monthly_limit_sets_the_pacer_lock(tmp_path, monkey
         c.pacer.state("search")["left"] == 0
         and c.pacer.state("search")["month_limit_hit"]
     )
+
+
+def test_radar_groups_run_side_by_side_with_people(tmp_path, monkeypatch):
+    monkeypatch.setenv("LINKEDIN_MCP_LEDGER", str(tmp_path / "ledger.jsonl"))
+    monkeypatch.setenv("LINKEDIN_MCP_ENGAGERS_SEEN", str(tmp_path / "seen.json"))
+
+    class Ex:
+        ext_session = object()
+        ext_navigator = object()
+
+    cfg = {
+        "radar": {"enabled": True, "companies": ["fair-org"], "hashtags": ["fair26"]},
+        "radars": [
+            {"name": "partner", "quelle": "Quelle P", "enabled": True,
+             "companies": ["acme-gmbh"], "people": ["jane-doe-123"]},
+            {"name": "ruht", "quelle": "Quelle R", "enabled": False, "companies": ["x"]},
+        ],
+    }
+    c = ext_daily.Collector(Ex(), cfg, tmp_path)
+    read: list[str] = []
+
+    async def urns(url, max_posts):
+        read.append(url)
+        return [{"urn": f"urn:li:activity:{len(read)}",
+                 "text": "Neues Produkt #fair26 heute vorgestellt"}]
+
+    async def engagers(aid, reactors, source):
+        return {"activity_id": aid, "source": source, "new_comments": [{"name": "Max Muster"}]}
+
+    monkeypatch.setattr(c, "_urns", urns)
+    monkeypatch.setattr(c, "_engagers", engagers)
+    fair = asyncio.run(c.radar())
+    groups = asyncio.run(c.radars())
+    assert [p["source"] for p in fair["posts"]] == ["radar:fair-org"]
+    assert [g["name"] for g in groups] == ["partner", "ruht"]
+    p = groups[0]
+    assert p["quelle"] == "Quelle P"
+    assert p["companies_read"] == 1 and p["people_read"] == 1
+    assert [x["source"] for x in p["posts"]] == [
+        "radar:partner:acme-gmbh", "radar:partner:person:jane-doe-123"]
+    assert groups[1] == {"enabled": False, "name": "ruht", "quelle": "Quelle R"}
+    assert any("/in/jane-doe-123/recent-activity/shares/" in u for u in read)
+
+
+def test_person_posts_url_refuses_odd_slugs():
+    assert ext_daily.person_posts_url("jane-doe-123").endswith(
+        "/in/jane-doe-123/recent-activity/shares/")
+    with pytest.raises(ValueError):
+        ext_daily.person_posts_url("../admin")

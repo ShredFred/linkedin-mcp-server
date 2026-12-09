@@ -7,7 +7,9 @@ Reads, never writes to LinkedIn. Collects, per config:
 * own posts (``/in/me/recent-activity/shares/``) and posts of administered
   company pages: engagers new since the last run, and post analytics;
 * the fair radar: recent posts of the listed companies whose text carries one
-  of the hashtags, with their commenters and reaction count;
+  of the hashtags, with their commenters and reaction count; further radar
+  groups (``radars``) run beside it, each with its own name and source label,
+  reading company pages and person profiles (recent posts and commenters);
 * the event: attendee count every day, a full attendee scan only when the count
   grew by ``full_scan_growth`` or ``full_scan_days`` passed -- 31 search pages
   every day would spend the whole search budget;
@@ -113,6 +115,16 @@ def company_posts_url(slug: str) -> str:
     is redirected to the admin dashboard, whose feed shows *other* pages' posts
     (measured 2026-09-29: Helmut Fischer, Georg Fischer instead of the own page)."""
     return f"https://www.linkedin.com/company/{slug}/posts/?viewAsMember=true"
+
+
+_PROFILE_SLUG_RE = re.compile(r"[A-Za-z0-9%_.-]{2,120}")
+
+
+def person_posts_url(slug: str) -> str:
+    """A member's own recent posts, the person-side twin of the page feed."""
+    if not _PROFILE_SLUG_RE.fullmatch(slug or "") or ".." in slug:
+        raise ValueError(f"bad profile slug: {str(slug)[:40]!r}")
+    return f"https://www.linkedin.com/in/{slug}/recent-activity/shares/"
 
 
 _EVENT_ID_RE = re.compile(r"\d{10,25}")
@@ -381,29 +393,64 @@ class Collector:
         return posts
 
     async def radar(self) -> dict[str, Any]:
-        spec = self.cfg.get("radar") or {}
+        return await self._radar_group(self.cfg.get("radar") or {}, "radar")
+
+    async def radars(self) -> list[dict[str, Any]]:
+        """Further radar groups side by side (``radars``: a list of specs).
+
+        Each group carries its own ``name`` and ``quelle`` (the source label the
+        caller books its hits under), so a partner radar runs next to the fair
+        radar instead of replacing it. A failing group is recorded and the
+        others still run.
+        """
+        groups: list[dict[str, Any]] = []
+        for i, spec in enumerate(self.cfg.get("radars") or []):
+            if not isinstance(spec, dict):
+                continue
+            name = str(spec.get("name") or f"radar{i + 1}")
+            got = await self._part(
+                f"radar_group:{name}", self._radar_group(spec, name)
+            )
+            if got is None:
+                got = {"enabled": True, "failed": True, "posts": []}
+            got["name"] = name
+            got["quelle"] = spec.get("quelle")
+            groups.append(got)
+        return groups
+
+    async def _radar_group(self, spec: dict[str, Any], name: str) -> dict[str, Any]:
         if not spec.get("enabled", False):
             return {"enabled": False}
         hashtags = spec.get("hashtags") or []
-        out: dict[str, Any] = {"enabled": True, "posts": [], "companies_read": 0}
-        for slug in spec.get("companies") or []:
-            items = await self._part(
-                f"radar_company:{slug}",
-                self._urns(
-                    company_posts_url(slug),
-                    int(spec.get("max_posts_per_company", 5)),
-                ),
-            )
+        prefix = "radar" if name == "radar" else f"radar:{name}"
+        out: dict[str, Any] = {
+            "enabled": True,
+            "posts": [],
+            "companies_read": 0,
+            "people_read": 0,
+        }
+        targets = [
+            ("company", slug, company_posts_url(slug),
+             int(spec.get("max_posts_per_company", 5)))
+            for slug in spec.get("companies") or []
+        ] + [
+            ("person", slug, person_posts_url(slug),
+             int(spec.get("max_posts_per_person", 3)))
+            for slug in spec.get("people") or []
+        ]
+        for kind, slug, url, max_posts in targets:
+            items = await self._part(f"{prefix}_{kind}:{slug}", self._urns(url, max_posts))
             if items is None:
                 continue
-            out["companies_read"] += 1
+            out["companies_read" if kind == "company" else "people_read"] += 1
             for item in items:
                 if hashtags and not has_hashtag(item["text"], hashtags):
                     continue
                 aid = activity_id(item["urn"])
+                source = f"{prefix}:{slug}" if kind == "company" else f"{prefix}:person:{slug}"
                 entry = await self._part(
-                    f"radar_post:{aid}",
-                    self._engagers(aid, reactors=False, source=f"radar:{slug}"),
+                    f"{prefix}_post:{aid}",
+                    self._engagers(aid, reactors=False, source=source),
                 )
                 if entry is not None:
                     entry["text_head"] = post_head(item["text"])
@@ -894,6 +941,7 @@ class Collector:
         report: dict[str, Any] = {"started_at": started}
         report["posts"] = await self._part("own_posts", self.own_posts()) or []
         report["radar"] = await self._part("radar", self.radar()) or {}
+        report["radars"] = await self._part("radars", self.radars()) or []
         report["viewers"] = await self._part("viewers", self.viewers()) or {}
         report["followers"] = await self._part("followers", self.followers()) or {}
         report["events"] = await self._part("event_scout", self.event_scout()) or {}
