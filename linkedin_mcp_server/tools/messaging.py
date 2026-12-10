@@ -13,6 +13,7 @@ from pydantic import Field
 
 from linkedin_mcp_server.config.schema import DEFAULT_TOOL_TIMEOUT_SECONDS
 from linkedin_mcp_server.core.exceptions import (
+    ConversationNotFoundError,
     InvalidReferenceError,
 )
 from linkedin_mcp_server.dependencies import get_ready_extractor, tool_errors
@@ -29,6 +30,17 @@ from linkedin_mcp_server.linkedin.identifiers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def no_conversation_result(linkedin_username: str | None, message: str) -> dict[str, Any]:
+    """Structured answer for a participant with no conversation thread."""
+    return {
+        "status": "no_conversation",
+        "linkedin_username": linkedin_username,
+        "url": None,
+        "sections": {},
+        "message": message,
+    }
 
 
 def register_messaging_tools(
@@ -156,15 +168,21 @@ def register_messaging_tools(
 
         await ctx.report_progress(progress=0, total=100, message="Loading conversation")
 
-        result = await paced_read(
-            "page_read",
-            "get_conversation",
-            lambda: extractor.get_conversation(
-                linkedin_username=linkedin_username,
-                thread_id=thread_id,
-                index=index,
-            ),
-        )
+        try:
+            result = await paced_read(
+                "page_read",
+                "get_conversation",
+                lambda: extractor.get_conversation(
+                    linkedin_username=linkedin_username,
+                    thread_id=thread_id,
+                    index=index,
+                ),
+            )
+        except ConversationNotFoundError as exc:
+            # A complete read with an empty answer, not a failure: callers
+            # must be able to tell "never written" from an expired session.
+            await ctx.report_progress(progress=100, total=100, message="Complete")
+            return no_conversation_result(linkedin_username, str(exc))
         if is_refusal(result):
             return result
 

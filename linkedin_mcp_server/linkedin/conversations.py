@@ -12,6 +12,7 @@ import re
 from patchright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from linkedin_mcp_server.core.exceptions import (
+    ConversationNotFoundError,
     InvalidReferenceError,
     LinkedInOperationError,
 )
@@ -751,7 +752,7 @@ class ConversationReader:
                         _unverified_index_message(index, linkedin_username, resolution)
                     )
                 if not thread_urls:
-                    raise LinkedInOperationError(
+                    raise ConversationNotFoundError(
                         f"Could not find a conversation for {linkedin_username}."
                     )
                 raise LinkedInOperationError(

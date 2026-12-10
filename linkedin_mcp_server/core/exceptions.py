@@ -18,6 +18,19 @@ class InvalidReferenceError(LinkedInOperationError):
     pass
 
 
+class ConversationNotFoundError(LinkedInOperationError):
+    """No conversation thread exists with the named participant.
+
+    A read result, not a failure: the inbox scan and the search fallback both
+    completed without a barrier and found no matching row (typically a fresh
+    connection nobody has written to yet). ``get_conversation`` turns it into
+    ``{"status": "no_conversation"}`` so callers can tell it apart from session,
+    login and rate-limit failures without parsing message text.
+    """
+
+    pass
+
+
 class AuthenticationError(LinkedInOperationError):
     """Raised when authentication fails."""
 
