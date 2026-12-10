@@ -647,6 +647,39 @@ class TestProfileMessageTargetDom:
         assert result["status"] == "resolved"
         assert result["composeHrefs"] == ["/messaging/compose/?recipient=ACoAAB"]
 
+    async def test_upsell_slot_parameter_is_not_an_upsell(self, dom_page):
+        # Pattern measured on a live profile (December 2026): the card holds
+        # the visible action and a hidden copy for the same member, both with
+        # upsellSlot=PROFILE_MESSAGE_ACTION; the suggestion rail sits in an
+        # aside with labelled links for other members.
+        def link(urn: str, extra: str = "") -> str:
+            return (
+                '<a href="https://www.linkedin.com/messaging/compose/?profileUrn='
+                f"urn%3Ali%3Afsd_profile%3A{urn}&recipient={urn}"
+                "&upsellSlot=PROFILE_MESSAGE_ACTION&screenContext=NON_SELF_PROFILE_VIEW"
+                f'&interop=msgOverlay"{extra}>Nachricht</a>'
+            )
+
+        await _set_composer_content(
+            dom_page,
+            "<main><section><section><h2>Ada Lovelace</h2>"
+            + link("ACoAAB")
+            + '<div style="display:none">'
+            + link("ACoAAB")
+            + "</div></section></section>"
+            + "<section><h2>Aktivitäten</h2></section>"
+            + "<aside><section><h3>Weitere Profile für Sie</h3>"
+            + link("OTHER1", ' aria-label="Nachricht an Max Muster senden"')
+            + link("OTHER2", ' aria-label="Nachricht an Erika Beispiel senden"')
+            + "</section></aside></main>",
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] == "resolved"
+        assert result["displayName"] == "Ada Lovelace"
+        assert "recipient=ACoAAB" in result["composeHrefs"][0]
+
     async def test_upsell_does_not_hide_a_second_real_message(self, dom_page):
         await _set_composer_content(
             dom_page,

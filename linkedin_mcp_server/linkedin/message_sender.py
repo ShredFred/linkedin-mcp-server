@@ -133,8 +133,23 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
     // bare "premium" there must not hide it. The href keeps the broad check.
     const upsellAnchorLabelPattern =
         /upsell|sales[\s-]*navigator|salesnav|try premium|premium testen|explore premium/i;
+    // Since December 2026 every profile Message link carries
+    // upsellSlot=PROFILE_MESSAGE_ACTION: the slot LinkedIn would show an
+    // upsell in, not an upsell. That parameter alone made the only real
+    // action count as upsell and left the profile unresolved, so it is
+    // ignored; any other upsell marker in the href still counts.
+    const upsellHref = anchor => {
+        const href = anchor.getAttribute('href') || '';
+        try {
+            const url = new URL(href, window.location.href);
+            url.searchParams.delete('upsellSlot');
+            return upsellPattern.test(url.pathname + url.search);
+        } catch {
+            return upsellPattern.test(href);
+        }
+    };
     const upsellAnchor = anchor =>
-        upsellPattern.test(anchor.getAttribute('href') || '') ||
+        upsellHref(anchor) ||
         upsellAnchorLabelPattern.test(labelOf(anchor)) ||
         !!anchor.closest(
             '[data-view-name*="upsell" i], [data-view-name*="premium" i], ' +
@@ -268,6 +283,60 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
             headings[0].innerText || headings[0].textContent || ''
         ),
         composeHrefs: [composeHref],
+    };
+}"""
+
+# Diagnostics only (scripts/diagnose_message_target.py): every visible element
+# in main that looks like a Message action, with the facts the resolver uses.
+# Read-only; never clicks.
+PROFILE_MESSAGE_CANDIDATES_JS = r"""() => {
+    const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+    const visible = element => {
+        const visibility = element && getComputedStyle(element).visibility;
+        return !!(element && visibility !== 'hidden' && visibility !== 'collapse' &&
+            (element.offsetWidth || element.offsetHeight || element.getClientRects().length));
+    };
+    const suggestionPattern =
+        /people you may know|more profiles for you|personen, die sie (vielleicht )?kennen|weitere profile f(ü|ue)r sie/i;
+    const main = document.querySelector('main');
+    if (!main) return {main: false};
+    const sections = Array.from(main.querySelectorAll('section'));
+    const headingOf = element => {
+        const h = element && element.querySelector('h1, h2, h3, h4, [role="heading"]');
+        return h ? normalize(h.innerText || h.textContent).slice(0, 60) : null;
+    };
+    const items = Array.from(main.querySelectorAll('a, button')).filter(element => {
+        const href = element.getAttribute('href') || '';
+        const label = normalize([element.innerText, element.getAttribute('aria-label')].join(' '));
+        return /\/messaging\/compose\//.test(href) || /^(message|nachricht)\b|\b(message|nachricht senden)\b/i.test(label);
+    });
+    return {
+        main: true,
+        sectionCount: sections.length,
+        headings: Array.from(main.querySelectorAll('h1, h2, h3')).filter(visible).map(h => ({
+            tag: h.tagName.toLowerCase(),
+            text: normalize(h.innerText || h.textContent).slice(0, 60),
+            section: sections.indexOf(h.closest('section')),
+            rail: suggestionPattern.test(normalize(h.innerText || h.textContent)),
+        })),
+        candidates: items.map(element => {
+            const section = element.closest('section');
+            return {
+                tag: element.tagName.toLowerCase(),
+                text: normalize(element.innerText || element.textContent).slice(0, 60),
+                ariaLabel: element.getAttribute('aria-label'),
+                href: element.getAttribute('href'),
+                visible: visible(element),
+                disabled: element.hasAttribute('disabled') ||
+                    (element.getAttribute('aria-disabled') || '') === 'true',
+                section: sections.indexOf(section),
+                sectionHeading: headingOf(section),
+                nestedSections: section ? section.querySelectorAll('section').length : 0,
+                inAside: !!element.closest('aside'),
+                viewName: (element.closest('[data-view-name]') || {getAttribute: () => null})
+                    .getAttribute('data-view-name'),
+            };
+        }),
     };
 }"""
 
