@@ -348,6 +348,65 @@ class TestProfileMessageTargetDom:
 
         assert result["status"] == "unresolved"
 
+    # Rails rendered flat: heading and list are siblings in one wrapper with
+    # the card, so the block climbed from the heading never reached the list.
+    @staticmethod
+    def _flat_rails(head: str) -> str:
+        return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+          <main><section><div class="wrap">
+            {head}
+            <h2>Weitere Profile für Sie</h2>
+            <div><h3>Erika Beispiel</h3>
+              <a href="/messaging/compose/?recipient=OTHERA">Nachricht</a></div>
+            <div><h3>Max Muster</h3>
+              <a href="/messaging/compose/?recipient=OTHERB">Nachricht</a></div>
+            <h2>Personen, die Sie vielleicht kennen</h2>
+            <div><h3>Lena Probe</h3>
+              <a href="/messaging/compose/?recipient=OTHERC">Nachricht</a></div>
+          </div></section></main>
+        </body></html>
+        """
+
+    async def test_flat_rails_do_not_hide_head_button(self, dom_page):
+        await _set_composer_content(
+            dom_page,
+            self._flat_rails(
+                '<h1>Test User</h1>'
+                '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
+            ),
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] == "resolved"
+        assert result["displayName"] == "Test User"
+        assert result["composeHrefs"] == ["/messaging/compose/?recipient=ACoAAB"]
+
+    async def test_flat_rails_without_head_button_never_resolve(self, dom_page):
+        await _set_composer_content(
+            dom_page, self._flat_rails("<h1>Test User</h1><button>Folgen</button>")
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] != "resolved"
+
+    async def test_duplicate_head_buttons_for_one_recipient_resolve(self, dom_page):
+        await _set_composer_content(
+            dom_page,
+            self._card_with_rail(
+                '<h1>Test User</h1>'
+                '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
+                '<div class="sticky"><a href="/messaging/compose/?profileUrn='
+                'urn:li:fsd_profile:ACoAAB">Nachricht</a></div>'
+            ),
+        )
+
+        result = await dom_page.evaluate(_PROFILE_MESSAGE_TARGET_JS)
+
+        assert result["status"] == "resolved"
+        assert result["composeHrefs"] == ["/messaging/compose/?recipient=ACoAAB"]
+
     async def test_head_without_button_never_takes_rail_button(self, dom_page):
         await _set_composer_content(
             dom_page,

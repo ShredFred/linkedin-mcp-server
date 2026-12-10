@@ -179,10 +179,54 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
               })
               .filter(block => !block.contains(nameHeading))
         : [];
-    const inRail = element => railBlocks.some(block => block.contains(element));
+    // Fork extension: the rail heading and its list can be flat siblings in
+    // one wrapper, so the block climbed from the heading misses the list and
+    // its people's Message links stayed in the card. When a rail heading
+    // follows the name in document order, everything after it belongs to the
+    // rails, not to the top card.
+    const firstRailHeading = nameHeading
+        ? Array.from(
+              section.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')
+          ).find(
+              heading =>
+                  suggestionPattern.test(labelOf(heading)) &&
+                  !!(nameHeading.compareDocumentPosition(heading) &
+                      Node.DOCUMENT_POSITION_FOLLOWING)
+          )
+        : null;
+    const afterRail = element =>
+        !!firstRailHeading &&
+        element !== firstRailHeading &&
+        !!(firstRailHeading.compareDocumentPosition(element) &
+            Node.DOCUMENT_POSITION_FOLLOWING);
+    const inRail = element =>
+        railBlocks.some(block => block.contains(element)) || afterRail(element);
     const headings = Array.from(section.querySelectorAll('h1, h2, h3')).filter(
         heading => visible(heading) && !upsellHeading(heading) && !inRail(heading)
     );
+    // The same action can be rendered twice for one recipient (card button
+    // plus a sticky or overflow copy). Copies with the same recipient are one
+    // action; the first one in document order (the card's) is kept.
+    const recipientOf = anchor => {
+        try {
+            const url = new URL(anchor.getAttribute('href') || '', window.location.href);
+            const value = (url.searchParams.get('recipient') ||
+                url.searchParams.get('profileUrn') || '').trim();
+            return value.replace(/^urn:li:fsd_profile:/, '') || null;
+        } catch {
+            return null;
+        }
+    };
+    const dedupe = anchors => {
+        const seen = new Set();
+        return anchors.filter(anchor => {
+            const key = recipientOf(anchor);
+            if (key === null) return true;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    };
     const ownComposeAnchors = Array.from(
         section.querySelectorAll('a[href*="/messaging/compose/"]')
     ).filter(
@@ -191,9 +235,9 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
             anchor.closest('section') === section &&
             !inRail(anchor)
     );
-    const visibleComposeAnchors = ownComposeAnchors.filter(
+    const visibleComposeAnchors = dedupe(ownComposeAnchors.filter(
         anchor => !upsellAnchor(anchor)
-    );
+    ));
     const composeAnchors = visibleComposeAnchors.filter(active);
     if (
         visibleComposeAnchors.length === 0 &&
