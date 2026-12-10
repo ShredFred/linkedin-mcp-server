@@ -489,12 +489,14 @@ PACE_TEMP_RAISES: dict[str, dict[str, Any]] = {
         # the extra day is not taken back from the following days.
         # Operator 2026-12-04: another extra day (300) to finish the backfill;
         # week widened to 1400 so the rolling window does not block it.
-        # Falls back to PACE_BUDGETS by itself on 2026-12-08 (local date).
+        # Operator 2026-12-09: renewed for the event harvest at 160/1200
+        # (twice the base cap, below the measured-safe 1400 week).
+        # Falls back to PACE_BUDGETS by itself on 2026-12-17 (local date).
         "day": 160,
-        "week": 1400,
-        "days": {"2026-12-03": 320, "2026-12-04": 300},
-        "until": "2026-12-07",
-        "reason": "operator 2026-12-04: extra day for the event harvest",
+        "week": 1200,
+        "days": {},
+        "until": "2026-12-16",
+        "reason": "operator 2026-12-09: event harvest week",
     },
 }
 
