@@ -465,6 +465,29 @@ class TestTheClickLoopAgainstRealDom:
             }
         ]
 
+    async def test_a_german_row_label_matches_and_is_counted(self, dom_page):
+        """Measured 2026-12-11: a German account labels rows "Unterhaltung mit
+        <Name> auswählen". Such a row must match, an unknown verb must be
+        counted, and a same-surname row must count as a near miss."""
+        await serve(
+            dom_page,
+            sidebar(
+                [
+                    ("Unterhaltung mit Ada Lovelace auswählen", "2-ada"),
+                    ("Konversation mit Grace Hopper", "2-grace"),
+                    ("Unterhaltung mit Dr. Ada Lovelace auswählen", "2-dr"),
+                ]
+            ),
+        )
+
+        outcome = await scan(dom_page, name_filter="Ada Lovelace")
+
+        assert await clicks(dom_page) == ["2-ada"]
+        assert attributed(outcome) == [("Ada Lovelace", "2-ada")]
+        assert outcome.labels_seen == 3
+        assert outcome.unrecognized_labels == 1
+        assert outcome.near_misses == 1
+
     async def test_the_filter_matches_whole_names_and_not_prefixes(self, dom_page):
         """``Ada Lovelace`` must not select ``Ada Lovelace-Group``.
 

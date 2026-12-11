@@ -21,9 +21,11 @@ class InvalidReferenceError(LinkedInOperationError):
 class ConversationNotFoundError(LinkedInOperationError):
     """No conversation thread exists with the named participant.
 
-    A read result, not a failure: the inbox scan and the search fallback both
-    completed without a barrier and found no matching row (typically a fresh
-    connection nobody has written to yet). ``get_conversation`` turns it into
+    A read result, not a failure, and raised only when absence is proven: the
+    inbox list was loaded to its end, every row label was in a known locale,
+    and no row named the participant or shared their surname (typically a
+    fresh connection nobody has written to yet). An empty search page is never
+    such proof; an unproven absence stays a plain ``LinkedInOperationError``. ``get_conversation`` turns it into
     ``{"status": "no_conversation"}`` so callers can tell it apart from session,
     login and rate-limit failures without parsing message text.
     """

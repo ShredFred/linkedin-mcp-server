@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from linkedin_mcp_server.core.exceptions import (
+    ConversationNotFoundError,
     InvalidReferenceError,
     LinkedInOperationError,
     RateLimitError,
@@ -27,7 +28,9 @@ from linkedin_mcp_server.linkedin.conversations import (
     _IndexGap,
     _StoppedRow,
     _ThreadRefScan,
+    _ROW_LABEL_PATTERNS_JS,
     _ThreadResolution,
+    participant_from_row_label,
     strip_select_conversation_prefix,
 )
 from linkedin_mcp_server.linkedin.link_metadata import Reference
@@ -105,6 +108,14 @@ class TestStripSelectConversationPrefix:
             == "jacki mcmahan"
         )
 
+    def test_strips_the_german_verb_around_the_name(self):
+        """Measured 2026-12-11 on a German account's inbox rows."""
+        assert (
+            strip_select_conversation_prefix("Unterhaltung mit Jacki McMahan auswählen")
+            == "Jacki McMahan"
+        )
+        assert participant_from_row_label("Konversation mit Jacki") is None
+
     def test_returns_full_aria_when_prefix_absent(self):
         """In a non-en-US locale the verb prefix won't match; return as-is so
         downstream matching can endsWith / endswith on the participant name."""
@@ -143,6 +154,9 @@ def _scan(
     first_index_gap: _IndexGap | None = None,
     start_thread_id: str | None = None,
     rows_available: bool = True,
+    labels_seen: int = 0,
+    unrecognized_labels: int = 0,
+    near_misses: int = 0,
 ) -> _ThreadRefScan:
     return _ThreadRefScan(
         refs=list(refs),
@@ -150,6 +164,9 @@ def _scan(
         first_index_gap=first_index_gap,
         start_thread_id=start_thread_id,
         rows_available=rows_available,
+        labels_seen=labels_seen,
+        unrecognized_labels=unrecognized_labels,
+        near_misses=near_misses,
     )
 
 
@@ -159,6 +176,9 @@ def _stop(name: str, position: int) -> _StoppedRow:
 
 def _gap(name: str, position: int, preceded_by: int) -> _IndexGap:
     return _IndexGap(f"Select conversation with {name}", position, preceded_by)
+
+
+_LOADED = AsyncMock(return_value=(7, True))
 
 
 def _thread(thread_id: str) -> str:
@@ -244,7 +264,11 @@ class TestExtractConversationThreadRefs:
             limit=50, context="inbox", name_filter="Jacki McMahan"
         )
 
-        assert captured["arg"] == {"limit": 50, "nameFilter": "Jacki McMahan"}
+        assert captured["arg"] == {
+            "limit": 50,
+            "nameFilter": "Jacki McMahan",
+            "labelPatterns": _ROW_LABEL_PATTERNS_JS,
+        }
 
     async def test_rows_that_never_attach_return_nothing_and_click_nothing(
         self, mock_page
@@ -537,6 +561,7 @@ class TestResolveConversationThreadUrls:
         refs_mock = AsyncMock(
             side_effect=[
                 _scan(),
+                _scan(),
                 _scan(_ref("/messaging/thread/2-ddd/", JACKI, "search")),
             ]
         )
@@ -544,6 +569,7 @@ class TestResolveConversationThreadUrls:
             patch.object(PageNavigator, "_navigate_to_page", nav_mock),
             patch.object(reader, "_wait_for_main_text", new_callable=AsyncMock),
             patch.object(reader, "_extract_conversation_thread_refs", refs_mock),
+            patch.object(reader, "_load_conversation_rows_reporting_end", _LOADED),
         ):
             resolution = await reader._resolve_conversation_thread_urls(JACKI)
 
@@ -552,6 +578,11 @@ class TestResolveConversationThreadUrls:
             SEARCH_JACKI,
         ]
         assert refs_mock.await_args_list[1].kwargs == {
+            "limit": None,
+            "context": "inbox",
+            "name_filter": JACKI,
+        }
+        assert refs_mock.await_args_list[2].kwargs == {
             "limit": None,
             "context": "search",
             "name_filter": JACKI,
@@ -565,7 +596,11 @@ class TestResolveConversationThreadUrls:
 
         reader = _reader(mock_page)
         mock_page.wait_for_selector = AsyncMock(
-            side_effect=[PlaywrightTimeoutError("no rows"), None]
+            side_effect=[
+                PlaywrightTimeoutError("no rows"),
+                PlaywrightTimeoutError("no rows"),
+                None,
+            ]
         )
         mock_page.evaluate = AsyncMock(return_value=_outcome(_row(JACKI, "2-found")))
         nav_mock = AsyncMock()
@@ -574,6 +609,7 @@ class TestResolveConversationThreadUrls:
             patch.object(PageNavigator, "_navigate_to_page", nav_mock),
             patch.object(reader, "_wait_for_main_text", new_callable=AsyncMock),
             patch.object(reader, "_scroll_main_scrollable_region", scroll),
+            patch.object(reader, "_load_conversation_rows_reporting_end", _LOADED),
         ):
             resolution = await reader._resolve_conversation_thread_urls(JACKI)
 
@@ -595,10 +631,19 @@ class _Opened:
 
 
 async def _open_by_username(
-    mock_page: Any, scans: list[_ThreadRefScan], *, index: int = 0
+    mock_page: Any,
+    scans: list[_ThreadRefScan],
+    *,
+    index: int = 0,
+    ended: bool = True,
 ) -> _Opened:
-    """Drive the real opener and resolver over scripted scan outcomes."""
+    """Drive the real opener and resolver over scripted scan outcomes.
+
+    Without a match the resolver scans the inbox twice (top window, then the
+    list loaded to its end) before it searches, so such cases script three.
+    """
     reader = _reader(mock_page)
+    loaded = AsyncMock(return_value=(7, ended))
     nav = AsyncMock()
     scan_mock = AsyncMock(side_effect=scans)
     root = AsyncMock(return_value=_root("msg"))
@@ -614,6 +659,7 @@ async def _open_by_username(
         patch.object(reader, "_wait_for_main_text", new_callable=AsyncMock),
         patch.object(reader, "_scroll_main_scrollable_region", new_callable=AsyncMock),
         patch.object(reader, "_extract_conversation_thread_refs", scan_mock),
+        patch.object(reader, "_load_conversation_rows_reporting_end", loaded),
         patch.object(PageContentReader, "_extract_root_content", root),
     ):
         try:
@@ -642,7 +688,7 @@ class TestUsernameResolutionFailsClosed:
 
     async def test_a_complete_empty_inbox_uses_the_search_result(self, mock_page):
         opened = await _open_by_username(
-            mock_page, [_scan(), _scan(_jacki("2-t1", "search"))]
+            mock_page, [_scan(), _scan(), _scan(_jacki("2-t1", "search"))]
         )
 
         assert opened.error is None
@@ -820,7 +866,7 @@ class TestUsernameResolutionFailsClosed:
     async def test_the_search_leg_follows_the_same_prefix_rules(
         self, mock_page, search, reason
     ):
-        opened = await _open_by_username(mock_page, [_scan(), search])
+        opened = await _open_by_username(mock_page, [_scan(), _scan(), search])
 
         assert str(opened.error) == _refusal(0, 0, reason)
         assert opened.navigations == [PROFILE_JACKI, COMPOSE, SEARCH_JACKI]
@@ -838,11 +884,51 @@ class TestUsernameResolutionFailsClosed:
 
         assert str(opened.error) == _refusal(0, 0, REASON_MISSING_TARGET, started=True)
 
-    async def test_nothing_found_anywhere_is_still_could_not_find(self, mock_page):
-        opened = await _open_by_username(mock_page, [_scan(), _scan()])
+    async def test_nothing_found_in_a_proven_complete_inbox_is_could_not_find(
+        self, mock_page
+    ):
+        opened = await _open_by_username(
+            mock_page, [_scan(), _scan(labels_seen=7), _scan()]
+        )
 
+        assert isinstance(opened.error, ConversationNotFoundError)
         assert str(opened.error) == "Could not find a conversation for jacki."
         assert opened.navigations == [PROFILE_JACKI, COMPOSE, SEARCH_JACKI]
+
+    @pytest.mark.parametrize(
+        ("deep", "ended"),
+        [
+            (_scan(labels_seen=7), False),
+            (_scan(labels_seen=7, unrecognized_labels=7), True),
+            (_scan(labels_seen=7, near_misses=1), True),
+            (_scan(labels_seen=0), True),
+            (_scan(rows_available=False), True),
+        ],
+        ids=["list_not_ended", "unknown_locale", "near_miss", "no_rows", "no_attach"],
+    )
+    async def test_an_unproven_absence_is_never_could_not_find(
+        self, mock_page, deep, ended
+    ):
+        """Measured 2026-12-11: a German account, threads from September and
+        October below the scrolled window, and an empty search page made nine
+        real threads read as "no conversation". Absence must be proven by the
+        fully loaded inbox; anything less is an ordinary operation error."""
+        opened = await _open_by_username(
+            mock_page, [_scan(), deep, _scan()], ended=ended
+        )
+
+        assert opened.error is not None
+        assert not isinstance(opened.error, ConversationNotFoundError)
+        assert "Could not verify that no conversation exists" in str(opened.error)
+        opened.root.assert_not_awaited()
+
+    async def test_a_thread_below_the_top_window_is_found_by_the_deep_scan(
+        self, mock_page
+    ):
+        opened = await _open_by_username(mock_page, [_scan(), _scan(_jacki("2-old"))])
+
+        assert opened.error is None
+        assert opened.navigations == [PROFILE_JACKI, COMPOSE, _thread("2-old")]
 
     async def test_a_complete_list_keeps_the_out_of_range_error(self, mock_page):
         opened = await _open_by_username(mock_page, [_scan(_jacki("2-t0"))], index=3)
@@ -1577,11 +1663,11 @@ class TestGetConversation:
                 reader,
                 "_resolve_conversation_thread_urls",
                 new_callable=AsyncMock,
-                return_value=_ThreadResolution([]),
+                return_value=_ThreadResolution([], absence_proven=True),
             ),
         ):
             with pytest.raises(
-                LinkedInOperationError, match="Could not find a conversation"
+                ConversationNotFoundError, match="Could not find a conversation"
             ):
                 await reader.get_conversation(linkedin_username="jacki-old")
 

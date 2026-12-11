@@ -38,19 +38,38 @@ from linkedin_mcp_server.linkedin.text import (
 
 logger = logging.getLogger(__name__)
 
-# Best-effort prefix strip for the en-US "Select conversation with " verb.
-# Browser locale is forced to en-US (see BrowserManager) so this normally
-# succeeds; the regex falls through silently for any other locale, in
-# which case the full aria-label flows into the ref's text field rather
-# than a stripped name.
-_SELECT_CONVERSATION_PREFIX_RE = re.compile(
-    r"^Select conversation with\s+", re.IGNORECASE
+# Row aria-labels carry a locale-dependent selection verb around the
+# participant name. The browser is asked for en-US, but a persistent profile
+# can still render LinkedIn in the account's own language: measured
+# 2026-12-11, a German account labels rows "Unterhaltung mit <Name>
+# auswählen". A label no pattern recognizes is counted, never guessed, and a
+# scan that met one cannot prove that a participant has no thread.
+_ROW_LABEL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^Select conversation with(?:\s+(?P<name>.*?))?\s*$", re.IGNORECASE),
+    re.compile(
+        r"^Unterhaltung mit(?:\s+(?P<name>.*?))?\s+auswählen\s*$", re.IGNORECASE
+    ),
 )
+# The same patterns for the in-page scan (JavaScript source, kept in step).
+_ROW_LABEL_PATTERNS_JS = [
+    [r"^Select conversation with(?:\s+(.*?))?\s*$", "i"],
+    [r"^Unterhaltung mit(?:\s+(.*?))?\s+auswählen\s*$", "i"],
+]
+
+
+def participant_from_row_label(aria_label: str) -> str | None:
+    """The participant name of one row label, or None for an unknown locale."""
+    for pattern in _ROW_LABEL_PATTERNS:
+        match = pattern.match(aria_label)
+        if match:
+            return (match.group("name") or "").strip()
+    return None
 
 
 def strip_select_conversation_prefix(aria_label: str) -> str:
-    """Drop the en-US selection verb from one conversation row's aria-label."""
-    return _SELECT_CONVERSATION_PREFIX_RE.sub("", aria_label).strip()
+    """Drop a known selection verb from one row's aria-label, else keep it."""
+    name = participant_from_row_label(aria_label)
+    return name if name is not None else aria_label.strip()
 
 
 # Click scans start here, never on bare `/messaging/`: that page opens a
@@ -108,6 +127,9 @@ class _ThreadRefScan:
     first_index_gap: _IndexGap | None = None
     start_thread_id: str | None = None
     rows_available: bool = True
+    labels_seen: int = 0
+    unrecognized_labels: int = 0
+    near_misses: int = 0
 
 
 _BarrierReason = Literal["navigation", "missing_target", "name_rejected"]
@@ -131,6 +153,10 @@ class _ThreadResolution:
     eligible_urls: list[str]
     barrier: _Barrier | None = None
     start_thread_id: str | None = None
+    # True only when a fully loaded inbox list, every row of it in a known
+    # locale, held neither the participant nor a near miss. Nothing else --
+    # an empty search page in particular -- proves that no thread exists.
+    absence_proven: bool = False
 
 
 def _thread_attribution_stopped_error(scan: _ThreadRefScan) -> dict[str, str]:
@@ -344,6 +370,8 @@ class ConversationReader:
     # stopped short of the limit and silently returned fewer rows.
     _LOAD_MORE_STAGNANT_ROUNDS = 3
     _LOAD_MORE_MAX_ROUNDS = 30
+    # Rows loaded before a username lookup may call a participant threadless.
+    _ABSENCE_ROW_CAP = 1000
 
     _LOAD_MORE_ROUND_JS = r"""({ target, act }) => {
         // Rows and the load-more button are looked up inside the conversation
@@ -423,6 +451,20 @@ class ConversationReader:
         ``_LOAD_MORE_MAX_ROUNDS``. Returns the last observed row count; an
         answer that is not a count ends the loop with the best count so far.
         """
+        count, _ = await self._load_conversation_rows_reporting_end(
+            target, pause_time=pause_time
+        )
+        return count
+
+    async def _load_conversation_rows_reporting_end(
+        self, target: int, *, pause_time: float = 0.8
+    ) -> tuple[int, bool]:
+        """Like ``_load_conversation_rows``, plus whether the list ended.
+
+        ``ended`` is true only when the row count stayed below ``target`` and
+        stopped growing for ``_LOAD_MORE_STAGNANT_ROUNDS`` rounds. Reaching
+        the target, the round budget, or an unreadable count is not an end.
+        """
         best = 0
         stagnant = 0
         for _ in range(self._LOAD_MORE_MAX_ROUNDS):
@@ -430,18 +472,18 @@ class ConversationReader:
                 self._LOAD_MORE_ROUND_JS, {"target": target, "act": True}
             )
             if not isinstance(count, int) or isinstance(count, bool):
-                return best
+                return best, False
             if count >= target:
-                return count
+                return count, False
             if count > best:
                 best = count
                 stagnant = 0
             else:
                 stagnant += 1
                 if stagnant >= self._LOAD_MORE_STAGNANT_ROUNDS:
-                    return best
+                    return best, True
             await self._session.delay(pause_time)
-        return best
+        return best, False
 
     async def _extract_conversation_thread_refs(
         self,
@@ -522,7 +564,7 @@ class ConversationReader:
         # The aria-label value flows through unmodified — Python strips any
         # known locale prefix to derive a clean participant name for refs.
         outcome: dict[str, Any] = await self._session.run_on_linkedin(
-            """async ({ limit, nameFilter }) => {
+            """async ({ limit, nameFilter, labelPatterns }) => {
                 const labels = Array.from(document.querySelectorAll(
                     'main li label[aria-label]'
                 ));
@@ -534,8 +576,26 @@ class ConversationReader:
                 // never from the filter, which is a display name. Only a
                 // matching row is clicked; clicking marks a row read, so
                 // unrelated threads must not be clicked.
-                const wanted = (nameFilter || '')
+                const norm = text => (text || '').normalize('NFC')
                     .replace(/\\s+/g, ' ').trim().toLowerCase();
+                const wanted = norm(nameFilter);
+                const patterns = (labelPatterns || []).map(
+                    ([source, flags]) => new RegExp(source, flags)
+                );
+                // The participant inside a known selection verb, else null:
+                // an unknown locale is counted, never matched by guesswork.
+                const participantOf = ariaLabel => {
+                    for (const pattern of patterns) {
+                        const match = ariaLabel.trim().match(pattern);
+                        if (match) return norm(match[1]);
+                    }
+                    return null;
+                };
+                // A near miss shares the wanted surname without being equal
+                // (a title, a second surname, a nickname). It is not opened,
+                // but it means the list did not prove the thread absent.
+                const wantedTokens = wanted.split(' ').filter(Boolean);
+                const surname = wantedTokens[wantedTokens.length - 1] || '';
                 // Thread identity is the pathname's thread id and nothing
                 // else: a query, hash or trailing-slash change on the same
                 // thread is not a move, and a thread marker in a query is not
@@ -556,14 +616,23 @@ class ConversationReader:
                     stoppedAt: null,
                     firstIndexGap: null,
                     startThreadId: idOf(),
+                    labelsSeen: 0,
+                    unrecognizedLabels: 0,
+                    nearMisses: 0,
                 };
                 for (let position = 0; position < cap; position++) {
                     const label = labels[position];
                     const ariaLabel = label.getAttribute('aria-label') || '';
-                    const rowName = ariaLabel
-                        .replace(/^Select conversation with\\s+/i, '')
-                        .replace(/\\s+/g, ' ').trim().toLowerCase();
-                    if (wanted && rowName !== wanted) continue;
+                    outcome.labelsSeen += 1;
+                    const participant = participantOf(ariaLabel);
+                    if (participant === null) outcome.unrecognizedLabels += 1;
+                    const rowName = participant === null ? norm(ariaLabel) : participant;
+                    if (wanted && rowName !== wanted) {
+                        if (surname && rowName.split(/[\\s,]+/).includes(surname)) {
+                            outcome.nearMisses += 1;
+                        }
+                        continue;
+                    }
                     const clickTarget = label.closest('li')
                         ?.querySelector('div[class*="listitem__link"]');
                     if (!clickTarget) {
@@ -606,7 +675,11 @@ class ConversationReader:
                 }
                 return outcome;
             }""",
-            {"limit": limit, "nameFilter": name_filter},
+            {
+                "limit": limit,
+                "nameFilter": name_filter,
+                "labelPatterns": _ROW_LABEL_PATTERNS_JS,
+            },
         )
         refs: list[Reference] = []
         for conv in outcome["rows"]:
@@ -634,6 +707,9 @@ class ConversationReader:
                 else _IndexGap(gap["ariaLabel"], gap["position"], gap["precededBy"])
             ),
             start_thread_id=outcome["startThreadId"],
+            labels_seen=int(outcome.get("labelsSeen") or 0),
+            unrecognized_labels=int(outcome.get("unrecognizedLabels") or 0),
+            near_misses=int(outcome.get("nearMisses") or 0),
         )
 
     async def _resolve_conversation_thread_urls(
@@ -693,6 +769,27 @@ class ConversationReader:
         if inbox.eligible_urls or inbox.barrier is not None:
             return inbox
 
+        # The first scan sees only the top of the list. Before anything may
+        # be called absent, load the list to its end and scan it again: a
+        # thread from months ago sits below that window (measured
+        # 2026-12-11, nine threads from September and October).
+        _, ended = await self._load_conversation_rows_reporting_end(
+            self._ABSENCE_ROW_CAP
+        )
+        deep_scan = await self._extract_conversation_thread_refs(
+            limit=None, context="inbox", name_filter=display_name
+        )
+        deep = _resolution_from_scan(display_name, deep_scan)
+        if deep.eligible_urls or deep.barrier is not None:
+            return deep
+        inbox_proves_absence = (
+            ended
+            and deep_scan.rows_available
+            and deep_scan.labels_seen > 0
+            and deep_scan.unrecognized_labels == 0
+            and deep_scan.near_misses == 0
+        )
+
         # Fallback: LinkedIn's messaging search. Unreliable (often returns
         # "We didn't find anything" even for present threads, see #434), so it
         # runs only when the inbox scan came up empty — e.g. a thread buried
@@ -703,11 +800,17 @@ class ConversationReader:
         await self._session.check_rate_limit()
         await self._session.dismiss_modal()
         await self._wait_for_main_text(log_context="Messaging search results")
-        return _resolution_from_scan(
+        found = _resolution_from_scan(
             display_name,
             await self._extract_conversation_thread_refs(
                 limit=None, context="search", name_filter=display_name
             ),
+        )
+        if found.eligible_urls or found.barrier is not None:
+            return found
+        # An empty search page proves nothing (#434); only the inbox can.
+        return _ThreadResolution(
+            [], None, found.start_thread_id, absence_proven=inbox_proves_absence
         )
 
     async def _open_conversation_by_username(
@@ -752,8 +855,17 @@ class ConversationReader:
                         _unverified_index_message(index, linkedin_username, resolution)
                     )
                 if not thread_urls:
-                    raise ConversationNotFoundError(
-                        f"Could not find a conversation for {linkedin_username}."
+                    if resolution.absence_proven:
+                        raise ConversationNotFoundError(
+                            f"Could not find a conversation for {linkedin_username}."
+                        )
+                    # Fail closed: an unproven absence is not "no thread".
+                    raise LinkedInOperationError(
+                        f"Could not verify that no conversation exists for "
+                        f"{linkedin_username}: the inbox list did not load to "
+                        "its end, carried a row label in an unknown locale, or "
+                        "held a row with the same surname under another name."
+                        " Pass a known thread_id instead."
                     )
                 raise LinkedInOperationError(
                     f"index {index} out of range: only {len(thread_urls)} "
