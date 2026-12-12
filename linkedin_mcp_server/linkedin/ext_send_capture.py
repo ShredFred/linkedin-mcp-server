@@ -298,6 +298,75 @@ def created_message_urns(payload: Any) -> set[str]:
     return found
 
 
+_TEXT_KEY = re.compile(r"^text$", re.IGNORECASE)
+_RECIPIENT_KEY = re.compile(r"recipient", re.IGNORECASE)
+_CONVERSATION_KEY = re.compile(r"conversation|thread", re.IGNORECASE)
+
+
+def _answer_holder(payload: Any) -> Any:
+    """The dict that carries the created message's ``entityUrn`` (same
+    traversal as ``created_message_urns``); None unless exactly one does."""
+    if not isinstance(payload, dict):
+        return None
+    holders = []
+    for holder in (payload, payload.get("value"), payload.get("data")):
+        if isinstance(holder, dict):
+            if isinstance(holder.get("value"), dict):
+                holder = holder["value"]
+            urn = holder.get("entityUrn")
+            if isinstance(urn, str) and urn.startswith(_MESSAGE_URN_PREFIX):
+                if not any(holder is h for h in holders):
+                    holders.append(holder)
+    return holders[0] if len(holders) == 1 else None
+
+
+def answer_binds(
+    payload: Any, message: str, *, recipient: str | None, thread: str | None
+) -> bool:
+    """The create ANSWER itself must not contradict this send.
+
+    The request binding (``request_binds``) says which call we listened to;
+    this checks what LinkedIn answered for it, on the dict holding the
+    created message's URN (fields outside it are not looked at):
+
+    * every string under a ``text`` key equals the typed text (an answer that
+      echoes another text is another message);
+    * every value under a recipient key names the recipient profile id;
+    * every value under a conversation/thread key (``entityUrn`` excluded)
+      names the confirmed thread id, when one is known. Without a confirmed
+      thread a conversation field cannot be checked and does not bind, so the
+      answer is accepted only if it carries no conversation field at all.
+
+    Absent fields are not evidence either way; a present, contradicting
+    field is. The live answer shape is still unrecorded, so this only ever
+    narrows: it can turn a URN into None, never the other way round.
+    """
+    holder = _answer_holder(payload)
+    if holder is None or not message.strip():
+        return False
+    # one message URN in the whole answer: a second one anywhere (e.g. a
+    # top-level entityUrn beside value.entityUrn) makes it ambiguous
+    if len({s for s in _strings(payload) if s.startswith(_MESSAGE_URN_PREFIX)}) != 1:
+        return False
+    wanted = message.strip()
+    rec = (
+        _mark_re(recipient)
+        if isinstance(recipient, str) and len(recipient) >= 8
+        else None
+    )
+    thr = _mark_re(thread) if isinstance(thread, str) and len(thread) >= 8 else None
+    for key, value in _keyed_strings(
+        {k: v for k, v in holder.items() if k != "entityUrn"}
+    ):
+        if _TEXT_KEY.search(key) and value.strip() != wanted:
+            return False
+        if _RECIPIENT_KEY.search(key) and not (rec and rec.search(value)):
+            return False
+        if _CONVERSATION_KEY.search(key) and not (thr and thr.search(value)):
+            return False
+    return True
+
+
 class SendResponseCapture:
     """Listen on one page for the answer to this send's create call."""
 
@@ -348,7 +417,12 @@ class SendResponseCapture:
         self._responses.append(response)
 
     async def message_urn(
-        self, *, bind: tuple[str | None, ...] = (), wait: float = 3.0
+        self,
+        *,
+        bind: tuple[str | None, ...] = (),
+        recipient: str | None = None,
+        thread: str | None = None,
+        wait: float = 3.0,
     ) -> str | None:
         """The one URN this send created, or None.
 
@@ -358,7 +432,11 @@ class SendResponseCapture:
         whole token in the same body (``request_binds``). A second create
         answer with the same text in the window makes the URN ambiguous.
         """
-        marks = [b for b in bind if isinstance(b, str) and len(b) >= 8]
+        if recipient is None and thread is None and bind:
+            # positional form (recipient, thread) kept for older callers
+            recipient = bind[0] if len(bind) > 0 else None
+            thread = bind[1] if len(bind) > 1 else None
+        marks = [b for b in (recipient, thread) if isinstance(b, str) and len(b) >= 8]
         responses = list(self._responses)
         if len(responses) != 1:
             # ambiguous or nothing: no URN and no shape record; only the
@@ -379,6 +457,10 @@ class SendResponseCapture:
             except Exception:
                 return None
             found = created_message_urns(payload)
+            if not answer_binds(
+                payload, self._message, recipient=recipient, thread=thread
+            ):
+                return None
         if scope.cancelled_caught or len(found) != 1:
             return None
         return next(iter(found))

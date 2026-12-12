@@ -2413,7 +2413,8 @@ class MessageSender:
                             retry_safe=False,
                             thread_id=confirmed.thread_id,
                             message_urn=await send_capture.message_urn(
-                                bind=(target.profile_urn, confirmed.thread_id)
+                                recipient=target.profile_urn,
+                                thread=confirmed.thread_id,
                             ),
                         )
 
