@@ -79,9 +79,7 @@ def request_carries_text(post_data: str | None, message: str) -> bool:
 def _mark_re(mark: str) -> re.Pattern[str]:
     # The id as a whole token inside a URN or id string, never as a substring
     # of a longer id.
-    return re.compile(
-        r"(?<![A-Za-z0-9_=-])" + re.escape(mark) + r"(?![A-Za-z0-9_=-])"
-    )
+    return re.compile(r"(?<![A-Za-z0-9_=-])" + re.escape(mark) + r"(?![A-Za-z0-9_=-])")
 
 
 _TARGET_KEY = re.compile(r"recipient|conversation|thread", re.IGNORECASE)
@@ -161,7 +159,10 @@ def redacted_shape(node: Any, depth: int = 0) -> Any:
             out[key] = redacted_shape(v, depth + 1)
         return out
     if isinstance(node, list):
-        return {"<list>": len(node), "items": [redacted_shape(v, depth + 1) for v in node[:3]]}
+        return {
+            "<list>": len(node),
+            "items": [redacted_shape(v, depth + 1) for v in node[:3]],
+        }
     if node is None:
         return None
     if isinstance(node, bool):
@@ -204,6 +205,82 @@ def record_shape_once(
         return
     except Exception:
         logger.debug("send shape record failed", exc_info=True)
+
+
+MISS_FILE = "create-miss-shape.json"
+
+# An id-like path segment: a URN, anything with '=' or '%', or one carrying a
+# digit beyond a short version marker. Endpoint names have no digits.
+_ID_SEGMENT = re.compile(r"urn:.*|.*[=%].*|(?=.{6,})(?=.*\d).*", re.DOTALL)
+
+
+def _redacted_path(url: Any) -> str:
+    """Host-local path with id-like segments replaced; query keys only, plus
+    the value of ``action`` (an endpoint verb, never content)."""
+    try:
+        parsed = urlparse(str(url))
+    except Exception:
+        return "<unparsable>"
+    segs = ["<id>" if _ID_SEGMENT.fullmatch(s) else s for s in parsed.path.split("/")]
+    keys = []
+    for part in parsed.query.split("&"):
+        key, _, value = part.partition("=")
+        if not key:
+            continue
+        keys.append(f"action={value}" if key == "action" and value.isalnum() else key)
+    return "/".join(segs) + ("?" + "&".join(sorted(keys)) if keys else "")
+
+
+def record_miss_once(requests: list[Any], message: str, matched: int) -> None:
+    """When no single create answer was captured: which POSTs the page started
+    after arm() (redacted path, whether each counts as a create call, whether
+    its body carries the typed text as a bool). Only when
+    ``LINKEDIN_SEND_SHAPE_DIR`` is set; exclusive create; never a body value,
+    id, name or text. Failure is silent."""
+    target = os.environ.get(SHAPE_DIR_ENV, "").strip()
+    if not target:
+        return
+    try:
+        posts = []
+        for req in requests[:40]:
+            try:
+                if (req.method or "").upper() != "POST":
+                    continue
+                host = urlparse(req.url).hostname or ""
+                posts.append(
+                    {
+                        "host_linkedin": host.endswith("linkedin.com"),
+                        "path": _redacted_path(req.url),
+                        "is_create_call": is_create_call(req.method, req.url),
+                        "carries_text": request_carries_text(req.post_data, message),
+                        "frame_is_main": _is_main_frame(req),
+                    }
+                )
+            except Exception:
+                posts.append({"unreadable": True})
+        path = Path(target) / MISS_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "schema": "send-create-miss.v1",
+            "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "matched_create_answers": matched,
+            "requests_after_arm": len(requests),
+            "posts": posts,
+        }
+        with open(path, "x", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, indent=1)
+    except FileExistsError:
+        return
+    except Exception:
+        logger.debug("send miss record failed", exc_info=True)
+
+
+def _is_main_frame(req: Any) -> bool | None:
+    try:
+        frame = req.frame
+        return frame.parent_frame is None
+    except Exception:
+        return None
 
 
 def created_message_urns(payload: Any) -> set[str]:
@@ -284,7 +361,9 @@ class SendResponseCapture:
         marks = [b for b in bind if isinstance(b, str) and len(b) >= 8]
         responses = list(self._responses)
         if len(responses) != 1:
-            # ambiguous or nothing: no URN and no shape record
+            # ambiguous or nothing: no URN and no shape record; only the
+            # opt-in miss record says which POSTs were seen (no content)
+            record_miss_once(list(self._started), self._message, len(responses))
             return None
         response = responses[0]
         found: set[str] = set()
