@@ -317,6 +317,19 @@ class Ledger:
 
     # -- derived state -------------------------------------------------------
 
+    def seal_unbooked(self, attempt: str, row: dict[str, Any]) -> dict[str, Any]:
+        """Append ``row`` for ``attempt`` only if the attempt has no row yet.
+
+        Runs under the pacer lock, the lock every booking (Pacer.take) holds:
+        a booking and a seal for the same attempt id can never interleave.
+        Returns the attempt's merged state.
+        """
+        with _file_lock(self.path.with_suffix(".lock")):
+            current = self.latest_by_attempt().get(attempt)
+            if current is not None:
+                return current
+            return self.append(row)
+
     def latest_by_attempt(self) -> dict[str, dict[str, Any]]:
         """Collapse rows to the latest state per attempt id."""
         latest: dict[str, dict[str, Any]] = {}

@@ -133,6 +133,17 @@ def _text(node: dict[str, Any]) -> str | None:
     return None
 
 
+def conversation_thread_id(conversation_urn: str | None) -> str | None:
+    """The backend thread id of ``urn:li:msg_conversation:(<owner>,<thread>)``."""
+    if not conversation_urn:
+        return None
+    match = re.fullmatch(
+        r"urn:li:msg_conversation:\(urn:li:fsd_profile:[A-Za-z0-9_-]+,([^(),]+)\)",
+        unquote(conversation_urn),
+    )
+    return match.group(1) if match else None
+
+
 def mailbox_profile_urn(conversation_urn: str | None) -> str | None:
     """The mailbox owner named in a conversation URN (first fsd_profile)."""
     if not conversation_urn:
@@ -155,6 +166,46 @@ def _participants(payloads: list[Any], conversation_urn: str) -> set[str] | None
     return found
 
 
+def _undetermined(conversation: str | None) -> dict[str, Any]:
+    return {
+        "conversation_urn": None,
+        "mailbox_profile_urn": None,
+        "participant_profile_urns": None,
+        "partner_profile_urns": None,
+        "messages": [],
+    }
+
+
+def sent_message_urn(
+    conversation: dict[str, Any], text: str, started_at: str | None, canon: Any
+) -> str | None:
+    """The one own message with this text delivered at or after ``started_at``.
+
+    Own = sender is the mailbox owner. None unless exactly one matches.
+    """
+    own = conversation.get("mailbox_profile_urn")
+    try:
+        start = datetime.fromisoformat(str(started_at)).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    hits = []
+    for m in conversation.get("messages") or []:
+        if not isinstance(m, dict) or not own or m.get("sender_profile_urn") != own:
+            continue
+        if not m.get("message_urn") or not isinstance(m.get("text"), str):
+            continue
+        if canon(m["text"]) != canon(text):
+            continue
+        try:
+            at = datetime.fromisoformat(str(m.get("created_at")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if at.tzinfo is None or at < start:
+            continue
+        hits.append(m["message_urn"])
+    return hits[0] if len(hits) == 1 else None
+
+
 def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[str, Any]:
     """Structured messages of one thread out of the captured payloads.
 
@@ -163,15 +214,22 @@ def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[
     nothing is returned (no guess which thread the page shows).
     """
     by_urn: dict[str, dict[str, Any]] = {}
+    conflicted: dict[str, set[str]] = {}
     unbound: list[dict[str, Any]] = []
     conversation: str | None = None
+    wanted = unquote(thread_id) if thread_id else None
     for payload in payloads:
         for node in _walk(payload):
             if not _is_message(node):
                 continue
             conv = _conversation_urn(node)
-            if not thread_id or not conv or thread_id not in conv:
+            # Exact thread id, never a substring: another conversation whose
+            # id merely contains this one must not contribute messages.
+            if not wanted or conversation_thread_id(conv) != wanted:
                 continue
+            if conversation is not None and unquote(conv) != unquote(conversation):
+                # Same thread id under another owner: not one conversation.
+                return _undetermined(conversation)
             conversation = conversation or conv
             urn = node.get("entityUrn")
             item = {
@@ -183,13 +241,17 @@ def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[
             if item["message_urn"]:
                 previous = by_urn.get(item["message_urn"])
                 if previous:
-                    # Two copies of one message must agree; a field they
-                    # disagree on is not determinable.
+                    # Copies of one message must agree; a field they ever
+                    # disagree on stays undeterminable for good.
+                    bad = conflicted.setdefault(item["message_urn"], set())
                     for key, value in item.items():
+                        if key in bad:
+                            continue
                         if previous.get(key) is None:
                             previous[key] = value
                         elif value is not None and previous[key] != value:
                             previous[key] = None
+                            bad.add(key)
                 else:
                     by_urn[item["message_urn"]] = item
             else:

@@ -56,6 +56,7 @@ from linkedin_mcp_server.linkedin.ext_mentions import (
     plain_text,
     prepare_text,
 )
+from linkedin_mcp_server.linkedin import ext_message_structure as structure
 from linkedin_mcp_server.linkedin import ext_urls
 from linkedin_mcp_server.linkedin.ext_cloudflare import CloudflareBlock
 from linkedin_mcp_server.linkedin.ext_post import ExtPostComposer
@@ -670,10 +671,8 @@ def _seal_attempt(
     Every write tool books its attempted row before any click, so an attempt
     without a row provably clicked nothing.
     """
-    current = ledger.latest_by_attempt().get(attempt)
-    if current is not None:
-        return current
-    return ledger.append(
+    return ledger.seal_unbooked(
+        attempt,
         {
             "attempt": attempt,
             # Without a readable recipient the row names no person: a send
@@ -783,6 +782,13 @@ async def _read_back(
     # someone who just wrote to us. It only counts when checked (see below).
     guessed: set[str] = set()
     found_thread: str | None = None
+    # The sent message's own URN from the structured read-back (None unless
+    # exactly one own message with this text arrived after the booking).
+    found_urn: list[str | None] = [None]
+    try:
+        started_at = ledger.latest_by_attempt().get(attempt, {}).get("started_at")
+    except Exception:
+        started_at = None
 
     async def _try(lookup: dict[str, str]) -> bool:
         try:
@@ -793,6 +799,10 @@ async def _read_back(
         ok = outreach.delivered_in_conversation(message, conversation)
         if ok and lookup.get("thread_id") in guessed:
             ok = _thread_belongs_to(conversation, username, message)
+        if ok and isinstance(conversation, dict):
+            found_urn[0] = structure.sent_message_urn(
+                conversation, message, started_at, outreach.canonical_text
+            )
         return ok
 
     for lookup in lookups:
@@ -822,11 +832,13 @@ async def _read_back(
         verified = True
     thread_id = found_thread or (known[0] if known else None)
     status = "verified" if verified else "unverified"
+    message_urn = found_urn[0] if verified else None
     ledger.append(
         {
             "attempt": attempt,
             "status": status,
             "thread": thread_id,
+            "message_urn": message_urn,
         }
     )
     return {
@@ -835,11 +847,16 @@ async def _read_back(
         "send": sent,
         "verified": verified,
         "thread_id": thread_id,
+        "message_urn": message_urn,
     }
 
 
 # _send_and_verify outcomes after which nothing reached the recipient.
 _NOTHING_LEFT = {"not_sent", "pace_budget_spent", "pace_lock_busy"}
+
+
+class _AttemptReused(Exception):
+    """The attempt id already has a ledger row (read under the pacer lock)."""
 
 
 class _CampaignQuotaReached(Exception):
@@ -858,9 +875,23 @@ def _book_attempt(
     tool: str,
     duplicate: Any = None,
 ) -> dict[str, Any] | None:
-    """Write an attempted row through the pacer lock; refusal dict or None."""
+    """Write an attempted row through the pacer lock; refusal dict or None.
+
+    Under the same lock the attempt id must still be unused: a parallel call
+    with the same client_attempt_id that sealed it first wins, this one books
+    nothing (attempt_id_reused).
+    """
+    attempt = row.get("attempt")
+
+    def checked() -> Any:
+        if attempt and ledger.latest_by_attempt().get(attempt) is not None:
+            raise _AttemptReused()
+        return duplicate() if duplicate is not None else None
+
     try:
-        outreach.Pacer(ledger).take(kind, tool=tool, row=row, duplicate=duplicate)
+        outreach.Pacer(ledger).take(kind, tool=tool, row=row, duplicate=checked)
+    except _AttemptReused:
+        return {"status": "attempt_id_reused", "retry_safe": False}
     except outreach.AlreadyContacted as dup:
         return {"status": "duplicate", "previous": dup.previous}
     except outreach.PaceExceeded as over:
@@ -1533,7 +1564,8 @@ def register_ext_tools(
         Every call carries an attempt_id (client_attempt_id if given, else a
         fresh UUID) and a phase: pre_click_aborted (provably nothing sent; the
         only retry-safe phase), clicked, verified or unknown. Each outcome,
-        refusals included, is one ledger row under that id. A client_attempt_id
+        refusals included, is one ledger row under that id (aborted_pre_click
+        when nothing else was booked). A client_attempt_id
         already in the ledger is refused as attempt_id_reused; a malformed
         client_attempt_id or recipient_profile_urn as invalid_input (field).
         recipient_profile_urn (urn:li:fsd_profile:ACoA... or ACoA...): the
@@ -1573,12 +1605,6 @@ def register_ext_tools(
         urn: str | None = None
         if recipient_profile_urn is not None:
             urn = _profile_urn_or_none(recipient_profile_urn)
-            if urn is None:
-                return {
-                    "status": "invalid_input",
-                    "field": "recipient_profile_urn",
-                    "retry_safe": True,
-                }
         async def _send_message_call(
             ctx: Context,
             ledger: outreach.Ledger,
@@ -1593,6 +1619,13 @@ def register_ext_tools(
             if bad:
                 return bad
             assert username is not None
+            if recipient_profile_urn is not None and profile_urn is None:
+                return {
+                    "recipient": username,
+                    "status": "invalid_input",
+                    "field": "recipient_profile_urn",
+                    "retry_safe": True,
+                }
             if has_markup(message):
                 # Documented limit (2026-10-09): a 1:1 message has no @-mention
                 # entity; the markup would arrive as literal brackets.
@@ -1924,7 +1957,8 @@ def register_ext_tools(
     ) -> dict[str, Any]:
         """
         Without confirm_send=true this is a dry run only: nothing is sent.
-        Every call answers attempt_id and phase (see send_message);
+        Every call answers attempt_id and phase (see send_message;
+        aborted_pre_click is the ledger status of a pre-click abort);
         attempt_id_reused / invalid_input (field client_attempt_id) refuse a
         reused or malformed client_attempt_id without a ledger row.
         Connection request behind the ledger: refuses once today's invite cap

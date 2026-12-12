@@ -222,7 +222,8 @@ def register_ext_inmail_tools(
         client_attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """
-        Every call answers attempt_id and phase (see send_message);
+        Every call answers attempt_id and phase (see send_message;
+        aborted_pre_click is the ledger status of a pre-click abort);
         attempt_id_reused / invalid_input (field client_attempt_id) refuse a
         reused or malformed client_attempt_id without a ledger row.
         Send one InMail through Sales Navigator (spends one credit) to a

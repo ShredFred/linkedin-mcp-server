@@ -265,3 +265,19 @@ def test_dry_run_books_nothing():
 def test_junk_status_maps_to_unknown():
     assert outreach.attempt_phase(["not_sent"]) == "unknown"
     assert outreach.attempt_phase({"a": 1}) == "unknown"
+
+
+def test_seal_unbooked_never_overwrites_a_booked_attempt(tmp_path):
+    from linkedin_mcp_server import ext_outreach as o
+
+    ledger = o.Ledger(tmp_path / "l.jsonl")
+    ledger.append(
+        {"attempt": "att-booked-0001", "kind": "message", "status": "attempted"}
+    )
+    state = ledger.seal_unbooked(
+        "att-booked-0001",
+        {"attempt": "att-booked-0001", "kind": "message", "status": "aborted_pre_click"},
+    )
+    assert state["status"] == "attempted"
+    rows = (tmp_path / "l.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 1

@@ -75,7 +75,7 @@
 > - `sales_nav_sent_inmails` — Rows of the Sales Navigator inbox's sent view (read only, one page read).
 > - `search_events` — One LinkedIn event search (/search/results/events/?keywords=...).
 > - `send_campaign_batch` — Send the same text to many recipients safely, one small batch per call.
-> - `send_inmail` — Every call answers attempt_id and phase (see send_message); attempt_id_reused / invalid_input (field client_attempt_id) refuse a reused or malformed client_attempt_id without a ledger row.
+> - `send_inmail` — Every call answers attempt_id and phase (see send_message; aborted_pre_click is the ledger status of a pre-click abort); attempt_id_reused / invalid_input (field client_attempt_id) refuse a reused or malformed client_attempt_id without a ledger row.
 > - `send_message` — Without confirm_send=true this is a dry run only: nothing is sent.
 > - `set_contact_note` — Local keywords and a short note per contact (~/.linkedin-mcp/contact-notes.json), shown by follow_up_list.
 > - `verify_post` — Read-only: is a post with this text live on the member's recent activity (or, with page_id, on that company page's feed)? This is the documented way to resolve post_unconfirmed / posted_unverified from create_post or create_company_post -- never repost to find out.

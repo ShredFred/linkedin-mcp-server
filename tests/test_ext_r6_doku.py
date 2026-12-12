@@ -54,6 +54,23 @@ TOOL_EXCEPTIONS: dict[tuple[str, str], str] = {
             "repost_post",
         )
     },
+    **{
+        (tool, "attempt_id_reused"): (
+            "_book_attempt re-checks the attempt id under the pacer lock; "
+            "this tool takes no client_attempt_id, its fresh uuid never repeats"
+        )
+        for tool in (
+            "create_post",
+            "comment_on_post",
+            "delete_own_comment",
+            "delete_own_post",
+            "edit_own_comment",
+            "edit_own_post",
+            "edit_sent_message",
+            "repost_post",
+            "send_campaign_batch",
+        )
+    },
     ("repost_post", "duplicate"): _DUP_RENAMED + " (already_reposted / repost_pending)",
     ("repost_post", "not_done"): _LEDGER_ONLY,
     ("create_post", "duplicate"): _DUP_RENAMED + " (duplicate_text)",

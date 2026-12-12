@@ -100,3 +100,60 @@ def test_payload_filter_and_decode():
     assert st.decode_payload(json.dumps({"a": 1}).encode()) == {"a": 1}
     assert st.decode_payload(b"<html>") is None
     assert st.thread_id_from_url(f"https://www.linkedin.com/messaging/thread/{THREAD}/") == THREAD
+
+
+def test_substring_thread_is_not_the_thread():
+    # A conversation whose id merely contains THREAD contributes nothing.
+    longer = f"urn:li:msg_conversation:({OWN},{THREAD}x)"
+    data = st.structured_conversation(
+        [_payload(_msg(1, OWN, "a", 1765530000000, conv=longer))], THREAD
+    )
+    assert data["messages"] == [] and data["conversation_urn"] is None
+
+
+def test_same_thread_other_owner_is_undetermined():
+    foreign = f"urn:li:msg_conversation:({THIRD},{THREAD})"
+    data = st.structured_conversation(
+        [
+            _payload(
+                _msg(1, OWN, "a", 1765530000000),
+                _msg(2, THIRD, "b", 1765530000001, conv=foreign),
+            )
+        ],
+        THREAD,
+    )
+    assert data["messages"] == [] and data["mailbox_profile_urn"] is None
+
+
+def test_third_copy_does_not_revive_a_conflicted_field():
+    data = st.structured_conversation(
+        [
+            _payload(_msg(1, OWN, "a", 1765530000000)),
+            _payload(_msg(1, OWN, "b", 1765530000000)),
+            _payload(_msg(1, OWN, "c", 1765530000000)),
+        ],
+        THREAD,
+    )
+    (m,) = data["messages"]
+    assert m["text"] is None
+
+
+def test_sent_message_urn_needs_exactly_one_own_match():
+    def canon(t):
+        return t.strip()
+
+    one = st.structured_conversation(
+        [_payload(_msg(1, OWN, "Hallo", 1765530000000))], THREAD
+    )
+    assert st.sent_message_urn(one, "Hallo", "2025-12-12T08:59:00+00:00", canon)
+    assert st.sent_message_urn(one, "Hallo", "2025-12-12T09:01:00+00:00", canon) is None
+    two = st.structured_conversation(
+        [
+            _payload(
+                _msg(1, OWN, "Hallo", 1765530000000),
+                _msg(2, OWN, "Hallo", 1765530001000),
+            )
+        ],
+        THREAD,
+    )
+    assert st.sent_message_urn(two, "Hallo", "2025-12-12T08:59:00+00:00", canon) is None
