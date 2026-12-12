@@ -84,11 +84,28 @@ def _mark_re(mark: str) -> re.Pattern[str]:
     )
 
 
+_TARGET_KEY = re.compile(r"recipient|conversation|thread", re.IGNORECASE)
+
+
+def _keyed_strings(node: Any, key: str = "") -> list[tuple[str, str]]:
+    """(nearest dict key, string value) pairs."""
+    if isinstance(node, str):
+        return [(key, node)]
+    if isinstance(node, dict):
+        return [p for k, v in node.items() for p in _keyed_strings(v, str(k))]
+    if isinstance(node, list):
+        return [p for v in node for p in _keyed_strings(v, key)]
+    return []
+
+
 def request_binds(post_data: str | None, message: str, marks: list[str]) -> bool:
     """True when ONE parsed JSON create body holds the typed text exactly once
-    as a string value AND names one of this send's target ids as a whole token
-    inside a string value. Text and target are checked on the same request, so
-    a create call for another conversation with the same text does not bind.
+    as a string value AND its target fields name this send's target.
+
+    Target fields are values under a key naming a recipient, conversation or
+    thread. At least one must hold a mark as a whole token, and every
+    recipient field must: a body that names another recipient there, with our
+    id anywhere else, does not bind.
     """
     if not isinstance(post_data, str) or not message.strip() or not marks:
         return False
@@ -96,20 +113,34 @@ def request_binds(post_data: str | None, message: str, marks: list[str]) -> bool
         body = json.loads(post_data)
     except ValueError:
         return False
-    values = _strings(body)
+    pairs = _keyed_strings(body)
     wanted = message.strip()
-    if sum(1 for v in values if v.strip() == wanted) != 1:
+    if sum(1 for _k, v in pairs if v.strip() == wanted) != 1:
         return False
     patterns = [_mark_re(m) for m in marks]
-    return any(
-        p.search(v) for v in values if v.strip() != wanted for p in patterns
-    )
+    hit = lambda v: any(p.search(v) for p in patterns)  # noqa: E731
+    target = [(k, v) for k, v in pairs if _TARGET_KEY.search(k) and v.strip() != wanted]
+    if not any(hit(v) for _k, v in target):
+        return False
+    return all(hit(v) for k, v in target if re.search("recipient", k, re.IGNORECASE))
 
 
 #: Env var naming a local directory for the one-time shape record of the
 #: first create answer (structure only, every value redacted).
 SHAPE_DIR_ENV = "LINKEDIN_SEND_SHAPE_DIR"
 SHAPE_FILE = "create-response-shape.json"
+
+
+#: Schema keys kept verbatim in the shape record; any other key (it may be a
+#: name or id) is replaced by its position.
+_SHAPE_KEYS = frozenset(
+    "value data included elements entityUrn backendUrn $type $recipeType body "
+    "text attributes message conversationUrn conversation hostRecipientUrns "
+    "recipientUrns recipients sender actor deliveredAt createdAt "
+    "originToken dedupeByClientGeneratedToken trackingId status paging "
+    "metadata renderContent subject mailboxUrn messageUrn backendConversationUrn "
+    "conversationState participants hostIdentityUrn".split()
+)
 
 
 def redacted_shape(node: Any, depth: int = 0) -> Any:
@@ -125,14 +156,16 @@ def redacted_shape(node: Any, depth: int = 0) -> Any:
         out: dict[str, Any] = {}
         for k, v in node.items():
             key = str(k)
-            if key.startswith("urn:") or not re.fullmatch(r"[A-Za-z_$*][A-Za-z0-9_$.*-]{0,60}", key):
+            if key not in _SHAPE_KEYS:
                 key = f"<key#{len(out)}>"
             out[key] = redacted_shape(v, depth + 1)
         return out
     if isinstance(node, list):
         return {"<list>": len(node), "items": [redacted_shape(v, depth + 1) for v in node[:3]]}
-    if isinstance(node, bool) or node is None:
-        return node
+    if node is None:
+        return None
+    if isinstance(node, bool):
+        return "<bool>"
     if isinstance(node, (int, float)):
         return f"<{type(node).__name__}>"
     if isinstance(node, str):
@@ -251,15 +284,15 @@ class SendResponseCapture:
         marks = [b for b in bind if isinstance(b, str) and len(b) >= 8]
         responses = list(self._responses)
         if len(responses) != 1:
-            if responses:
-                with anyio.move_on_after(wait):
-                    await self._record(responses[0], marks)
+            # ambiguous or nothing: no URN and no shape record
             return None
         response = responses[0]
         found: set[str] = set()
         with anyio.move_on_after(wait) as scope:
             payload, bound = await self._record(response, marks)
-            if not bound or payload is None:
+            # recount after the await: a second answer that arrived meanwhile
+            # makes it ambiguous
+            if len(self._responses) != 1 or not bound or payload is None:
                 return None
             try:
                 if not 200 <= int(response.status) < 300:
@@ -287,6 +320,8 @@ class SendResponseCapture:
             body = json.loads(post) if isinstance(post, str) else None
         except ValueError:
             body = None
+        if len(self._responses) != 1:
+            return payload, False
         record_shape_once(
             body,
             getattr(response, "status", None),

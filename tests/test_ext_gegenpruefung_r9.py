@@ -62,7 +62,7 @@ async def test_target_only_inside_the_text_does_not_bind():
 def test_request_binds_needs_text_exactly_once():
     twice = json.dumps({"a": TEXT, "b": TEXT, "r": PARTNER})
     assert not cap.request_binds(twice, TEXT, ["ACoAAPartner01"])
-    once = json.dumps({"a": TEXT, "r": PARTNER})
+    once = json.dumps({"a": TEXT, "hostRecipientUrns": [PARTNER]})
     assert cap.request_binds(once, TEXT, ["ACoAAPartner01"])
     assert not cap.request_binds(once, TEXT, [])
 
@@ -193,3 +193,40 @@ async def test_no_shape_record_without_env(tmp_path, monkeypatch):
 
 def test_create_url_constant_is_the_r8_one():
     assert cap.is_create_call("POST", CREATE)
+
+
+# -- round 10 findings --------------------------------------------------------
+
+
+async def test_our_id_outside_the_recipient_field_does_not_bind():
+    body = {
+        "message": {"body": {"text": TEXT}},
+        "hostRecipientUrns": ["urn:li:fsd_profile:ACoAAOther0001"],
+        "trackingNote": PARTNER,
+    }
+    assert await _urn_after(_Resp({"value": {"entityUrn": URN}}, body=body)) is None
+
+
+async def test_recipient_field_naming_another_beside_ours_does_not_bind():
+    body = {
+        "message": {"body": {"text": TEXT}},
+        "hostRecipientUrns": [PARTNER, "urn:li:fsd_profile:ACoAAOther0001"],
+    }
+    assert await _urn_after(_Resp({"value": {"entityUrn": URN}}, body=body)) is None
+
+
+async def test_shape_record_drops_unknown_keys_and_bools(tmp_path, monkeypatch):
+    monkeypatch.setenv(cap.SHAPE_DIR_ENV, str(tmp_path / "s"))
+    payload = {"value": {"entityUrn": URN, "MaxMustermann": {"Erika": True}}}
+    assert await _urn_after(_Resp(payload)) == URN
+    raw = (tmp_path / "s" / cap.SHAPE_FILE).read_text(encoding="utf-8")
+    assert "MaxMustermann" not in raw and "Erika" not in raw
+    assert "true" not in json.dumps(json.loads(raw)["response_shape"])
+
+
+async def test_no_shape_record_when_ambiguous(tmp_path, monkeypatch):
+    monkeypatch.setenv(cap.SHAPE_DIR_ENV, str(tmp_path / "s"))
+    a = _Resp({"value": {"entityUrn": URN}})
+    b = _Resp({"value": {"entityUrn": OTHER}})
+    assert await _urn_after(a, b) is None
+    assert not (tmp_path / "s" / cap.SHAPE_FILE).exists()
