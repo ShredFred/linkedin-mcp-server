@@ -491,6 +491,7 @@ async def _send_and_verify(
     *,
     campaign: str | None,
     allow_repeat: bool = False,
+    canary_once: bool = False,
     quota_check: Callable[[], dict[str, Any] | None] | None = None,
     attempt: str | None = None,
     profile_urn: str | None = None,
@@ -529,6 +530,18 @@ async def _send_and_verify(
             over = quota_check()
             if over is not None:
                 raise _CampaignQuotaReached(over)
+        if canary_once:
+            # The canary is exclusive: re-checked under the pacer lock, right
+            # before the attempt row is booked, so two parallel campaign calls
+            # that both read "no canary yet" outside the lock send it at most
+            # once. Only an attempt aborted before the click frees it again.
+            for earlier in ledger.canary_attempts(sha, username):
+                if (
+                    outreach.attempt_phase(earlier.get("status"))
+                    != outreach.PHASE_PRE_CLICK_ABORTED
+                ):
+                    raise outreach.AlreadyContacted(earlier)
+            return None
         if allow_repeat:
             return None
         return ledger.already_contacted("message", username, sha)
@@ -821,8 +834,12 @@ async def _read_back(
             msgs = (
                 conversation.get("messages") if isinstance(conversation, dict) else None
             )
+            # Text and URN on the SAME message: a text match on message A and
+            # the URN on message B is not this send.
             ok = send_urn is not None and any(
-                isinstance(m, dict) and m.get("message_urn") == send_urn
+                isinstance(m, dict)
+                and m.get("message_urn") == send_urn
+                and outreach.same_message_text(m.get("text"), message)
                 for m in (msgs or [])
             )
         if ok and lookup.get("thread_id") in guessed:
@@ -1889,8 +1906,17 @@ def register_ext_tools(
                     canary_key,
                     message,
                     campaign=campaign,
-                    allow_repeat=True,
+                    canary_once=True,
                 )
+                if outcome.get("status") == "duplicate":
+                    # A parallel call booked the canary first (atomic under
+                    # the pacer lock): no second send.
+                    return {
+                        **plan,
+                        "status": "canary_unverified",
+                        "results": [],
+                        "next": "check the canary conversation; no resend",
+                    }
                 # Only a verified send with the URN from the send's own answer
                 # is a canary.
                 canary_ok = bool(outcome.get("verified")) and structure.is_message_urn(

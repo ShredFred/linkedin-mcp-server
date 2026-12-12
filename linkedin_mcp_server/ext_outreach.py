@@ -1432,6 +1432,14 @@ def delivered_in_conversation(message: str, conversation: dict[str, Any]) -> boo
     return _readback_text(message) in haystack
 
 
+def same_message_text(rendered: Any, message: str) -> bool:
+    """True when one structured message's text is exactly the sent message
+    (read-back canonicalisation), never a substring of a longer one."""
+    return isinstance(rendered, str) and _readback_text(rendered) == _readback_text(
+        message
+    )
+
+
 # Zero-width characters and the soft hyphen LinkedIn's renderer may insert
 # into a rendered message; read-back only, the ledger hash stays unchanged.
 _INVISIBLE_RE = re.compile("[\u00ad\u200b\u200c\u200d\u2060\ufeff]")

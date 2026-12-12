@@ -123,7 +123,8 @@ def _conv(text: str, slug: str = "max-muster") -> dict:
     return {
         "messages": [
             {
-                "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+                "text": text.split("\n", 1)[1] if text.startswith("Du\n") else text,
             }
         ],
         "sections": {"conversation": text},

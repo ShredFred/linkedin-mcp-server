@@ -121,7 +121,7 @@ class _ExBatch:
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)", "text": "Kampagnentext"
                 }
             ],
             "sections": {"c": "Kampagnentext"},

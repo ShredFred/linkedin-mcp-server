@@ -250,7 +250,7 @@ def test_campaign_batch_cancel_keeps_earlier_rows(monkeypatch):
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)", "text": message_block()
                 }
             ],
             "sections": {"c": message_block()},

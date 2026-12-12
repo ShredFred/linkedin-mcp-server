@@ -22,8 +22,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 import anyio
 
@@ -70,6 +74,103 @@ def request_carries_text(post_data: str | None, message: str) -> bool:
         return False
     wanted = message.strip()
     return any(s.strip() == wanted for s in _strings(body))
+
+
+def _mark_re(mark: str) -> re.Pattern[str]:
+    # The id as a whole token inside a URN or id string, never as a substring
+    # of a longer id.
+    return re.compile(
+        r"(?<![A-Za-z0-9_=-])" + re.escape(mark) + r"(?![A-Za-z0-9_=-])"
+    )
+
+
+def request_binds(post_data: str | None, message: str, marks: list[str]) -> bool:
+    """True when ONE parsed JSON create body holds the typed text exactly once
+    as a string value AND names one of this send's target ids as a whole token
+    inside a string value. Text and target are checked on the same request, so
+    a create call for another conversation with the same text does not bind.
+    """
+    if not isinstance(post_data, str) or not message.strip() or not marks:
+        return False
+    try:
+        body = json.loads(post_data)
+    except ValueError:
+        return False
+    values = _strings(body)
+    wanted = message.strip()
+    if sum(1 for v in values if v.strip() == wanted) != 1:
+        return False
+    patterns = [_mark_re(m) for m in marks]
+    return any(
+        p.search(v) for v in values if v.strip() != wanted for p in patterns
+    )
+
+
+#: Env var naming a local directory for the one-time shape record of the
+#: first create answer (structure only, every value redacted).
+SHAPE_DIR_ENV = "LINKEDIN_SEND_SHAPE_DIR"
+SHAPE_FILE = "create-response-shape.json"
+
+
+def redacted_shape(node: Any, depth: int = 0) -> Any:
+    """The structure of *node* with every content value replaced by its type.
+
+    URN strings keep their type prefix (``urn:li:msg_message:<id>``) so the URN
+    mapping can be checked; any other string, number, and dict key that looks
+    like an id or URN is redacted. No text, name or id leaves the call.
+    """
+    if depth > 12:
+        return "<deep>"
+    if isinstance(node, dict):
+        out: dict[str, Any] = {}
+        for k, v in node.items():
+            key = str(k)
+            if key.startswith("urn:") or not re.fullmatch(r"[A-Za-z_$*][A-Za-z0-9_$.*-]{0,60}", key):
+                key = f"<key#{len(out)}>"
+            out[key] = redacted_shape(v, depth + 1)
+        return out
+    if isinstance(node, list):
+        return {"<list>": len(node), "items": [redacted_shape(v, depth + 1) for v in node[:3]]}
+    if isinstance(node, bool) or node is None:
+        return node
+    if isinstance(node, (int, float)):
+        return f"<{type(node).__name__}>"
+    if isinstance(node, str):
+        m = re.match(r"^(urn:li:[A-Za-z_]+:)", node)
+        return f"{m.group(1)}<id>" if m else f"<str:{len(node)}>"
+    return f"<{type(node).__name__}>"
+
+
+def record_shape_once(
+    request_body: Any, status: Any, payload: Any, bound: bool, urns: set[str]
+) -> None:
+    """Write the redacted shape of the first create answer, once per dir.
+
+    Only when ``LINKEDIN_SEND_SHAPE_DIR`` is set. Exclusive create: a second
+    send never overwrites the first record. Failure is silent (no effect on
+    the send's result).
+    """
+    target = os.environ.get(SHAPE_DIR_ENV, "").strip()
+    if not target:
+        return
+    try:
+        path = Path(target) / SHAPE_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "schema": "send-create-shape.v1",
+            "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "http_status": status if isinstance(status, int) else None,
+            "bound_to_target_and_text": bool(bound),
+            "message_urn_count": len(urns),
+            "request_shape": redacted_shape(request_body),
+            "response_shape": redacted_shape(payload),
+        }
+        with open(path, "x", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, indent=1)
+    except FileExistsError:
+        return
+    except Exception:
+        logger.debug("send shape record failed", exc_info=True)
 
 
 def created_message_urns(payload: Any) -> set[str]:
@@ -142,30 +243,55 @@ class SendResponseCapture:
         """The one URN this send created, or None.
 
         *bind*: identifiers of this send's target (recipient profile id,
-        confirmed thread id). The create request must name at least one of
-        them; a create call for another conversation is not this send.
+        confirmed thread id). Exactly one captured create answer must exist,
+        and its request must carry the typed text and name one of them as a
+        whole token in the same body (``request_binds``). A second create
+        answer with the same text in the window makes the URN ambiguous.
         """
         marks = [b for b in bind if isinstance(b, str) and len(b) >= 8]
-        if not marks:
+        responses = list(self._responses)
+        if len(responses) != 1:
+            if responses:
+                with anyio.move_on_after(wait):
+                    await self._record(responses[0], marks)
             return None
-        urns: set[str] = set()
+        response = responses[0]
+        found: set[str] = set()
         with anyio.move_on_after(wait) as scope:
-            for response in list(self._responses):
-                try:
-                    body = unquote(str(response.request.post_data or ""))
-                except Exception:
+            payload, bound = await self._record(response, marks)
+            if not bound or payload is None:
+                return None
+            try:
+                if not 200 <= int(response.status) < 300:
                     return None
-                if not any(m in body for m in marks):
-                    return None
-                try:
-                    if not 200 <= int(response.status) < 300:
-                        return None
-                    found = created_message_urns(await response.json())
-                except Exception:
-                    return None
-                if not found:
-                    return None
-                urns |= found
-        if scope.cancelled_caught or len(urns) != 1:
+            except Exception:
+                return None
+            found = created_message_urns(payload)
+        if scope.cancelled_caught or len(found) != 1:
             return None
-        return next(iter(urns))
+        return next(iter(found))
+
+    async def _record(self, response: Any, marks: list[str]) -> tuple[Any, bool]:
+        """Read the answer once, check the binding, and leave the redacted
+        shape record (first send only)."""
+        try:
+            post = response.request.post_data
+        except Exception:
+            return None, False
+        bound = request_binds(post, self._message, marks)
+        try:
+            payload = await response.json()
+        except Exception:
+            payload = None
+        try:
+            body = json.loads(post) if isinstance(post, str) else None
+        except ValueError:
+            body = None
+        record_shape_once(
+            body,
+            getattr(response, "status", None),
+            payload,
+            bound,
+            created_message_urns(payload),
+        )
+        return payload, bound
