@@ -142,7 +142,13 @@ class TestLedger:
             }
         )
         assert not ledger.canary_verified(sha, "johnsmith")
-        ledger.append({"attempt": "c", "status": "verified"})
+        ledger.append(
+            {
+                "attempt": "c",
+                "status": "verified",
+                "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
+            }
+        )
         assert ledger.canary_verified(sha, "JohnSmith")
         # Whitespace/newline layout does not change the campaign identity.
         assert outreach.text_sha("Hallo  Welt") == sha
@@ -219,6 +225,7 @@ def test_fork_tools_are_registered_and_tagged():
     tools = asyncio.run(mcp.list_tools())
     names = {t.name for t in tools}
     assert names == {
+        "server_version",
         "list_connections",
         "get_event_attendees",
         "get_event_attendee_count",

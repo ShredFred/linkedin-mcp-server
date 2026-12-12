@@ -220,8 +220,13 @@ def register_ext_inmail_tools(
         allow_open_profile: bool = False,
         credits_before: int | None = None,
         client_attempt_id: str | None = None,
+        recipient_profile_urn: str | None = None,
     ) -> dict[str, Any]:
         """
+        recipient_profile_urn (urn:li:fsd_profile:ACoA... or ACoA...): the
+        profile page (and a URN-addressed lead link) must name exactly this
+        URN before the composer opens; otherwise status recipient_mismatch,
+        nothing booked or clicked. Malformed: invalid_input (field).
         Every call answers attempt_id and phase (see send_message;
         aborted_pre_click is the ledger status of a pre-click abort);
         attempt_id_reused / invalid_input (field client_attempt_id) refuse a
@@ -279,6 +284,11 @@ def register_ext_inmail_tools(
             return refused_id
         assert attempt is not None
         ident0 = linkedin_username or profile_url
+        from linkedin_mcp_server.tools.ext import _profile_urn_or_none
+
+        inmail_urn: str | None = None
+        if recipient_profile_urn is not None:
+            inmail_urn = _profile_urn_or_none(recipient_profile_urn)
         async def _inmail_call(
             ctx: Context,
             ledger: outreach.Ledger,
@@ -301,6 +311,13 @@ def register_ext_inmail_tools(
             if bad:
                 return bad
             assert username is not None
+            if recipient_profile_urn is not None and inmail_urn is None:
+                return {
+                    "recipient": username,
+                    "status": "invalid_input",
+                    "field": "recipient_profile_urn",
+                    "retry_safe": True,
+                }
             refusal = precheck_inmail(username, subject, body) or repeat_refusal(
                 username, allow_repeat
             )
@@ -353,6 +370,15 @@ def register_ext_inmail_tools(
                     }
                 if target["status"] != "ok":
                     return {"recipient": username, **target}
+                if inmail_urn is not None and not await reader.target_urn_matches(
+                    username, target, f"urn:li:fsd_profile:{inmail_urn}"
+                ):
+                    return {
+                        "recipient": username,
+                        "status": "recipient_mismatch",
+                        "retry_safe": True,
+                        "target": target,
+                    }
                 # Subject and body both: "Hallo Herr Maier" in the subject line
                 # greets the previous recipient just as visibly as in the body.
                 findings = [

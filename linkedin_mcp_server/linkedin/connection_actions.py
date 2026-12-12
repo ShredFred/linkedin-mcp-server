@@ -971,8 +971,13 @@ class ConnectionActions:
         username: str,
         *,
         note: str | None = None,
+        expected_profile_urn: str | None = None,
     ) -> dict[str, Any]:
         """Send a LinkedIn connection request or accept an incoming one.
+
+        Fork extension: with *expected_profile_urn* the profile page must name
+        exactly that URN for the slug before anything is clicked; otherwise
+        the answer is recipient_mismatch and nothing was clicked.
 
         Detection is locale-independent: classification uses URL patterns
         (vanityName invite anchor, edit-intro anchor) and ARIA-attribute
@@ -997,6 +1002,18 @@ class ConnectionActions:
             return _connection_result(
                 url, "unavailable", "Could not read profile page."
             )
+        if expected_profile_urn is not None:
+            from linkedin_mcp_server.linkedin.ext_inmail import profile_urn_matches
+
+            if not await profile_urn_matches(
+                self._session.page, username, expected_profile_urn
+            ):
+                return _connection_result(
+                    url,
+                    "recipient_mismatch",
+                    "The profile page does not name the expected profile URN; "
+                    "nothing was clicked.",
+                )
 
         signals = await self._read_action_signals(username)
         state = connection.detect_connection_state(signals)

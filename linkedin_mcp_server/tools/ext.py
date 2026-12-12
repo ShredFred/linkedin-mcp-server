@@ -172,7 +172,14 @@ _hidden_format_char = hidden_format_char
 
 
 _CLICK_DECIDES = frozenset(
-    {"follow_only", "unavailable", "connect_unavailable", "custom_note_limit_reached"}
+    {
+        "follow_only",
+        "unavailable",
+        "connect_unavailable",
+        "custom_note_limit_reached",
+        # Fork extension: the profile page named another URN; no click.
+        "recipient_mismatch",
+    }
 )
 
 
@@ -500,7 +507,11 @@ async def _send_and_verify(
     row = {
         "attempt": attempt,
         "kind": "message",
-        **({"recipient_urn": f"urn:li:fsd_profile:{profile_urn}"} if profile_urn else {}),
+        **(
+            {"recipient_urn": f"urn:li:fsd_profile:{profile_urn}"}
+            if profile_urn
+            else {}
+        ),
         "recipient": outreach.recipient_key(username),
         "text_sha": sha,
         "text_head": outreach.text_head(message),
@@ -682,7 +693,7 @@ def _seal_attempt(
             "recipient": outreach.recipient_key(recipient) if recipient else None,
             "status": "aborted_pre_click",
             "detail": detail,
-        }
+        },
     )
 
 
@@ -714,7 +725,11 @@ async def _tracked(
     if result.get("status") == "dry_run":
         # A dry run is no write attempt: no row (its id is never booked, so a
         # later real call may still use it).
-        return {**result, "attempt_id": attempt, "phase": outreach.PHASE_PRE_CLICK_ABORTED}
+        return {
+            **result,
+            "attempt_id": attempt,
+            "phase": outreach.PHASE_PRE_CLICK_ABORTED,
+        }
     state = _seal_attempt(
         ledger,
         attempt,
@@ -729,7 +744,9 @@ async def _tracked(
 
 def _profile_urn_or_none(value: str) -> str | None:
     """A recipient profile URN (urn:li:fsd_profile:ACoA... or bare ACoA...)."""
-    match = re.fullmatch(r"(?:urn:li:fsd_profile:)?(ACoA[A-Za-z0-9_-]{8,})", value.strip())
+    match = re.fullmatch(
+        r"(?:urn:li:fsd_profile:)?(ACoA[A-Za-z0-9_-]{8,})", value.strip()
+    )
     return match.group(1) if match else None
 
 
@@ -782,13 +799,14 @@ async def _read_back(
     # someone who just wrote to us. It only counts when checked (see below).
     guessed: set[str] = set()
     found_thread: str | None = None
-    # The sent message's own URN from the structured read-back (None unless
-    # exactly one own message with this text arrived after the booking).
-    found_urn: list[str | None] = [None]
-    try:
-        started_at = ledger.latest_by_attempt().get(attempt, {}).get("started_at")
-    except Exception:
-        started_at = None
+    # The message URN comes only from LinkedIn's answer to this very send
+    # (ext_send_capture). A read-back finds messages by sender, text and time
+    # and cannot tell this send from a parallel or manual one with the same
+    # text, so it never supplies the URN. Without it the attempt stays
+    # "unverified" (phase clicked), however clean the read-back looks.
+    send_urn = sent.get("message_urn")
+    if not structure.is_message_urn(send_urn):
+        send_urn = None
 
     async def _try(lookup: dict[str, str]) -> bool:
         try:
@@ -799,10 +817,6 @@ async def _read_back(
         ok = outreach.delivered_in_conversation(message, conversation)
         if ok and lookup.get("thread_id") in guessed:
             ok = _thread_belongs_to(conversation, username, message)
-        if ok and isinstance(conversation, dict):
-            found_urn[0] = structure.sent_message_urn(
-                conversation, message, started_at, outreach.canonical_text
-            )
         return ok
 
     for lookup in lookups:
@@ -831,8 +845,9 @@ async def _read_back(
     if not verified and await _try({"linkedin_username": username}):
         verified = True
     thread_id = found_thread or (known[0] if known else None)
+    verified = verified and send_urn is not None
     status = "verified" if verified else "unverified"
-    message_urn = found_urn[0] if verified else None
+    message_urn = send_urn
     ledger.append(
         {
             "attempt": attempt,
@@ -969,6 +984,21 @@ def register_ext_tools(
     # A detected rate limit books a cooldown and blocks later navigations.
     outreach.install_rate_limit_coupling()
     mcp = _GuardedMcp(mcp)  # type: ignore[assignment]
+
+    @mcp.tool(
+        title="Server Version",
+        annotations={"readOnlyHint": True, "openWorldHint": False},
+        tags={TAG},
+    )
+    async def server_version() -> dict[str, Any]:
+        """
+        The commit this server process runs (from the installed package's
+        direct_url.json; null for a source or editable run) and its pid. Behind
+        the stdio shim the shim answers this tool itself. Local, no browser.
+        """
+        from linkedin_mcp_server.ext_version import version_info
+
+        return version_info()
 
     @mcp.tool(
         timeout=tool_timeout,
@@ -1605,6 +1635,7 @@ def register_ext_tools(
         urn: str | None = None
         if recipient_profile_urn is not None:
             urn = _profile_urn_or_none(recipient_profile_urn)
+
         async def _send_message_call(
             ctx: Context,
             ledger: outreach.Ledger,
@@ -1653,7 +1684,11 @@ def register_ext_tools(
                 "message", username, outreach.text_sha(message)
             )
             if previous and not allow_repeat:
-                return {"recipient": username, "status": "duplicate", "previous": previous}
+                return {
+                    "recipient": username,
+                    "status": "duplicate",
+                    "previous": previous,
+                }
             if not confirm_send:
                 return {
                     "recipient": username,
@@ -1829,13 +1864,18 @@ def register_ext_tools(
                     campaign=campaign,
                     allow_repeat=True,
                 )
-                status = "canary_verified" if outcome["verified"] else "canary_failed"
+                # Only a verified send with the URN from the send's own answer
+                # is a canary.
+                canary_ok = bool(outcome.get("verified")) and structure.is_message_urn(
+                    outcome.get("message_urn")
+                )
+                status = "canary_verified" if canary_ok else "canary_failed"
                 return {
                     **plan,
                     "status": status,
                     "results": [outcome],
                     "next": "call again to start the batches"
-                    if outcome["verified"]
+                    if canary_ok
                     else "stopped",
                 }
             # The pacer also binds the week (200) and the daily total of visible
@@ -1954,9 +1994,14 @@ def register_ext_tools(
             int, Field(ge=1, le=outreach.INVITES_PER_DAY_MAX)
         ] = outreach.INVITES_PER_DAY_DEFAULT,
         client_attempt_id: str | None = None,
+        recipient_profile_urn: str | None = None,
     ) -> dict[str, Any]:
         """
         Without confirm_send=true this is a dry run only: nothing is sent.
+        recipient_profile_urn (urn:li:fsd_profile:ACoA... or ACoA...): the
+        profile page must name exactly this URN for the slug before the click;
+        otherwise result.status is recipient_mismatch (nothing clicked, phase
+        pre_click_aborted). Malformed: invalid_input (field).
         Every call answers attempt_id and phase (see send_message;
         aborted_pre_click is the ledger status of a pre-click abort);
         attempt_id_reused / invalid_input (field client_attempt_id) refuse a
@@ -1992,6 +2037,10 @@ def register_ext_tools(
         if refused:
             return refused
         assert attempt is not None
+        invite_urn: str | None = None
+        if recipient_profile_urn is not None:
+            invite_urn = _profile_urn_or_none(recipient_profile_urn)
+
         async def _connect_call(
             ctx: Context,
             ledger: outreach.Ledger,
@@ -2005,13 +2054,26 @@ def register_ext_tools(
             if bad:
                 return bad
             assert username is not None
+            if recipient_profile_urn is not None and invite_urn is None:
+                return {
+                    "recipient": username,
+                    "status": "invalid_input",
+                    "field": "recipient_profile_urn",
+                    "retry_safe": True,
+                }
             refusal = check_invite_note(note)
             if refusal:
                 return {"recipient": username, **refusal}
             previous = ledger.already_contacted("invite", username, None)
             if previous:
-                return {"recipient": username, "status": "duplicate", "previous": previous}
-            q = outreach.quota(ledger, messages_per_day=0, invites_per_day=invites_per_day)
+                return {
+                    "recipient": username,
+                    "status": "duplicate",
+                    "previous": previous,
+                }
+            q = outreach.quota(
+                ledger, messages_per_day=0, invites_per_day=invites_per_day
+            )
             if q["invites_left_today"] <= 0:
                 return {"recipient": username, "status": "cap_reached", "quota": q}
             if not confirm_send:
@@ -2026,20 +2088,32 @@ def register_ext_tools(
                     "kind": "invite",
                     "recipient": outreach.recipient_key(username),
                     "status": "attempted",
-                    "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                    "started_at": datetime.now()
+                    .astimezone()
+                    .isoformat(timespec="seconds"),
                 }
                 refused = _book_attempt(
                     ledger,
                     "invite",
                     row,
                     tool="connect_with_person",
-                    duplicate=lambda: ledger.already_contacted("invite", username, None),
+                    duplicate=lambda: ledger.already_contacted(
+                        "invite", username, None
+                    ),
                 )
                 if refused:
                     return {"recipient": username, **refused}
                 try:
                     res = await _before_deadline(
-                        lambda: ex.connect_with_person(username, note=note),
+                        lambda: (
+                            ex.connect_with_person(username, note=note)
+                            if invite_urn is None
+                            else ex.connect_with_person(
+                                username,
+                                note=note,
+                                expected_profile_urn=f"urn:li:fsd_profile:{invite_urn}",
+                            )
+                        ),
                         lambda: getattr(ex, "invite_send_clicked", True),
                     )
                 except BaseException:

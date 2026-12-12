@@ -83,6 +83,16 @@ def _profile_urns(value: Any) -> set[str]:
     return found
 
 
+def is_message_urn(value: Any) -> bool:
+    """A message entity URN (urn:li:msg_message:...), nothing looser."""
+    return (
+        isinstance(value, str)
+        and value.startswith("urn:li:msg_message:")
+        and len(value) > len("urn:li:msg_message:")
+        and not any(c.isspace() for c in value)
+    )
+
+
 def _is_message(node: dict[str, Any]) -> bool:
     kind = str(node.get("$type") or node.get("_type") or "")
     urn = node.get("entityUrn")

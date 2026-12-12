@@ -544,7 +544,11 @@ class _Sender:
 
     async def send_message(self, username, message, confirm_send):
         self.sends += 1
-        return {"sent": True, "url": "https://www.linkedin.com/messaging/thread/T1/"}
+        return {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "url": "https://www.linkedin.com/messaging/thread/T1/",
+        }
 
     async def get_conversation(self, **kw):
         return {"sections": {"conversation": "Hallo Dieter"}}
@@ -612,7 +616,11 @@ class _InboxGuess:
         self.ext_session = type("S", (), {"page": None})()
 
     async def send_message(self, username, message, confirm_send):
-        return {"sent": True, "url": "https://www.linkedin.com/messaging/compose/"}
+        return {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "url": "https://www.linkedin.com/messaging/compose/",
+        }
 
     async def get_inbox(self, limit):
         thread = "https://www.linkedin.com/messaging/thread/A1/"
@@ -1349,7 +1357,9 @@ def test_message_send_refuses_unfilled_template(monkeypatch, text):
     )
     assert out["status"] == "content_check_failed"
     # only the attempt's own pre_click_aborted row (2026-12-12), nothing booked
-    assert [r["phase"] for r in outreach.Ledger.default().rows()] == ["pre_click_aborted"]
+    assert [r["phase"] for r in outreach.Ledger.default().rows()] == [
+        "pre_click_aborted"
+    ]
     batch = _call(
         "send_campaign_batch",
         {
@@ -1363,7 +1373,9 @@ def test_message_send_refuses_unfilled_template(monkeypatch, text):
     )
     assert batch["status"] == "content_check_failed"
     # the batch books nothing; the one row is still send_message's own
-    assert [r["phase"] for r in outreach.Ledger.default().rows()] == ["pre_click_aborted"]
+    assert [r["phase"] for r in outreach.Ledger.default().rows()] == [
+        "pre_click_aborted"
+    ]
 
 
 def test_message_send_filled_text_passes_content_check():

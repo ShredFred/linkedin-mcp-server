@@ -91,7 +91,11 @@ class FakeLinkedIn:
             return {"sent": False, "retry_safe": False, "status": "send_unconfirmed"}
         if step == "readfail":
             self.read_fail.add(username)
-        return {"sent": True, "url": f"/messaging/thread/T-{username}/"}
+        return {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "url": f"/messaging/thread/T-{username}/",
+        }
 
     async def get_inbox(self, limit):
         return {"references": {"inbox": []}}

@@ -554,6 +554,22 @@ _OWN_URN_JS = r"""(slug) => {
   return [...out].sort();
 }"""
 
+
+async def profile_urn_matches(page: Any, username: str, expected: str) -> bool:
+    """Fork extension: the open profile page names exactly the expected URN.
+
+    Read from the page the click will happen on, before the click. Exactly one
+    fsd_profile URN bound to the slug, equal to *expected*; anything else
+    (none, two, a different one, a read error) is a mismatch.
+    """
+    want = expected.removeprefix("urn:li:fsd_profile:")
+    try:
+        urns = await page.evaluate(_OWN_URN_JS, username)
+    except Exception:
+        return False
+    return isinstance(urns, list) and urns == [want]
+
+
 _BUTTON_LABELS_JS = (
     "() => [...document.querySelectorAll('button, [role=button]')]"
     ".filter(b => b.getClientRects().length)"
@@ -680,6 +696,23 @@ class ExtInmail(ExtActions):
         await self._session.delay(random.uniform(low, high))
 
     # -- InMail ---------------------------------------------------------------
+
+    async def target_urn_matches(
+        self, username: str, target: dict[str, Any], expected: str
+    ) -> bool:
+        """Fork extension: the target found by inmail_target is *expected*.
+
+        Runs on the profile page inmail_target left open, before the
+        composer. A lead link addressed by URN must name the same URN; the
+        page must bind exactly that URN to the slug.
+        """
+        want = expected.removeprefix("urn:li:fsd_profile:")
+        found = re.search(
+            r"/sales/people/(ACoA[A-Za-z0-9_-]+)", str(target.get("sales_url") or "")
+        )
+        if found and found.group(1) != want:
+            return False
+        return await profile_urn_matches(self._page, username, want)
 
     async def inmail_target(self, username: str) -> dict[str, Any]:
         """Profile facts: name, degree and the Sales Navigator lead link."""

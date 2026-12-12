@@ -104,6 +104,7 @@ def message_action_result(
     sent: bool = False,
     retry_safe: bool = True,
     thread_id: str | None | _Omitted = _OMITTED,
+    message_urn: str | None | _Omitted = _OMITTED,
 ) -> dict[str, Any]:
     """Build a structured response for the send_message tool.
 
@@ -128,6 +129,10 @@ def message_action_result(
     }
     if not isinstance(thread_id, _Omitted):
         result["thread_id"] = thread_id
+    # Fork extension: the URN from LinkedIn's answer to this very send, or
+    # null when that answer did not name exactly one created message.
+    if not isinstance(message_urn, _Omitted):
+        result["message_urn"] = message_urn
     return result
 
 

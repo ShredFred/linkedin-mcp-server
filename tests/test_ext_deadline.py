@@ -215,7 +215,11 @@ def test_send_message_readback_cut_is_unverified(monkeypatch):
 
     async def send_message(username, message, *, confirm_send):
         setattr(ex, "message_submit_dispatched", True)
-        return {"sent": True, "url": "https://www.linkedin.com/messaging/thread/2-a/"}
+        return {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "url": "https://www.linkedin.com/messaging/thread/2-a/",
+        }
 
     async def get_conversation(**lookup):
         await anyio.Event().wait()
@@ -305,6 +309,7 @@ def test_batch_stops_before_a_pause_past_the_deadline(monkeypatch):
     async def send_message(username, message, *, confirm_send):
         return {
             "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
             "url": f"https://www.linkedin.com/messaging/thread/{username}/",
         }
 
@@ -325,6 +330,7 @@ def test_batch_stops_before_a_pause_past_the_deadline(monkeypatch):
             "recipient": outreach.recipient_key(outreach.DEFAULT_CANARY),
             "text_sha": outreach.text_sha(TEXT),
             "status": "verified",
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
             "started_at": "2026-10-01T08:00:00+02:00",
         }
     )

@@ -140,7 +140,12 @@ async def test_read_back_uses_the_senders_thread_id() -> None:
     rendered = "Du\nHallo Max, schöne Grüße aus Köln.​"
     ex = _Extractor({"2-abc": _conv(rendered)}, inbox=[])
     ledger = _Ledger()
-    sent = {"sent": True, "thread_id": "2-abc", "url": _Page.url}
+    sent = {
+        "sent": True,
+        "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+        "thread_id": "2-abc",
+        "url": _Page.url,
+    }
     out = await ext_tools._read_back(ex, ledger, "a1", "max-muster", MESSAGE, sent)
     assert out["status"] == "verified"
     assert out["thread_id"] == "2-abc"
@@ -151,7 +156,16 @@ async def test_read_back_decomposed_umlauts_match() -> None:
     rendered = "Hallo Max, schöne Grüße aus Köln."
     ex = _Extractor({"2-abc": _conv(rendered)}, inbox=[])
     out = await ext_tools._read_back(
-        ex, _Ledger(), "a1", "max-muster", MESSAGE, {"sent": True, "thread_id": "2-abc"}
+        ex,
+        _Ledger(),
+        "a1",
+        "max-muster",
+        MESSAGE,
+        {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "thread_id": "2-abc",
+        },
     )
     assert out["verified"] is True
 
@@ -165,7 +179,16 @@ async def test_read_back_finds_the_thread_in_the_inbox() -> None:
         inbox=["2-new", "2-ours"],
     )
     out = await ext_tools._read_back(
-        ex, _Ledger(), "a1", "max-muster", MESSAGE, {"sent": True, "url": _Page.url}
+        ex,
+        _Ledger(),
+        "a1",
+        "max-muster",
+        MESSAGE,
+        {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "url": _Page.url,
+        },
     )
     assert out["status"] == "verified"
     assert out["thread_id"] == "2-ours"
@@ -177,7 +200,15 @@ async def test_inbox_thread_of_another_person_does_not_verify() -> None:
         inbox=["2-x"],
     )
     out = await ext_tools._read_back(
-        ex, _Ledger(), "a1", "max-muster", MESSAGE, {"sent": True}
+        ex,
+        _Ledger(),
+        "a1",
+        "max-muster",
+        MESSAGE,
+        {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+        },
     )
     assert out["status"] == "unverified"
     assert out["thread_id"] is None
@@ -189,7 +220,15 @@ async def test_inbox_partner_matched_by_urn_or_encoded_slug() -> None:
         inbox=["2-u"],
     )
     out = await ext_tools._read_back(
-        ex, _Ledger(), "a1", "max-über", "Hallo", {"sent": True}
+        ex,
+        _Ledger(),
+        "a1",
+        "max-über",
+        "Hallo",
+        {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+        },
     )
     assert out["verified"] is True
     assert ext_tools._ref_names(f"https://www.linkedin.com/in/{URN}/", URN.lower())

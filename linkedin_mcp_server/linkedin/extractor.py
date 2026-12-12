@@ -133,9 +133,14 @@ class LinkedInExtractor:
         username: str,
         *,
         note: str | None = None,
+        expected_profile_urn: str | None = None,
     ) -> dict[str, Any]:
         """Send a LinkedIn connection request or accept an incoming one."""
-        return await self._connection.connect_with_person(username, note=note)
+        if expected_profile_urn is None:
+            return await self._connection.connect_with_person(username, note=note)
+        return await self._connection.connect_with_person(
+            username, note=note, expected_profile_urn=expected_profile_urn
+        )
 
     @property
     def ext_session(self) -> Any:

@@ -12,6 +12,8 @@ from typing import Any, Literal
 from urllib.parse import ParseResult, parse_qs, unquote, urljoin, urlparse
 
 import anyio
+
+from linkedin_mcp_server.linkedin.ext_send_capture import SendResponseCapture
 import anyio.lowlevel
 from patchright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -2339,6 +2341,10 @@ class MessageSender:
                 # budget has cancelled, where this deadline would read as gone.
                 reply_deadline = anyio.current_effective_deadline()
                 budget = anyio.CancelScope(deadline=budget_deadline)
+                # Fork extension: LinkedIn's own answer to the create call
+                # names the message this send created (ext_send_capture).
+                send_capture = SendResponseCapture(self._page, message)
+                send_capture.arm()
                 try:
                     with budget:
                         try:
@@ -2405,6 +2411,7 @@ class MessageSender:
                             sent=True,
                             retry_safe=False,
                             thread_id=confirmed.thread_id,
+                            message_urn=await send_capture.message_urn(),
                         )
 
                     # Reached only when the budget ran out.
@@ -2420,6 +2427,7 @@ class MessageSender:
                         retry_safe=False,
                     )
                 finally:
+                    send_capture.disarm()
                     await self._dispose_message_confirmation(owner, confirmation)
             finally:
                 try:

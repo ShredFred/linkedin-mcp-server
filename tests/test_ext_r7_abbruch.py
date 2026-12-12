@@ -168,7 +168,11 @@ def _msg_ex(phase):
     async def send_message(username, message, *, confirm_send):
         if phase == "b":
             raise asyncio.CancelledError()
-        return {"sent": True, "url": "https://www.linkedin.com/messaging/thread/2-abc/"}
+        return {
+            "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+            "url": "https://www.linkedin.com/messaging/thread/2-abc/",
+        }
 
     async def get_conversation(**lookup):
         raise asyncio.CancelledError()
@@ -238,6 +242,7 @@ def test_campaign_batch_cancel_keeps_earlier_rows(monkeypatch):
             raise asyncio.CancelledError()
         return {
             "sent": True,
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
             "url": f"https://www.linkedin.com/messaging/thread/{username}/",
         }
 
@@ -259,6 +264,7 @@ def test_campaign_batch_cancel_keeps_earlier_rows(monkeypatch):
             "recipient": outreach.recipient_key(outreach.DEFAULT_CANARY),
             "text_sha": outreach.text_sha(TEXT),
             "status": "verified",
+            "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
             "started_at": "2026-10-01T08:00:00+02:00",
         }
     )

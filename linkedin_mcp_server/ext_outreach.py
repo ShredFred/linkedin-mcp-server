@@ -360,6 +360,9 @@ class Ledger:
             and row.get("recipient") == key
             and row.get("text_sha") == sha
             and row.get("status") == "verified"
+            # Only a verified send carrying the URN from its own answer.
+            and isinstance(row.get("message_urn"), str)
+            and row["message_urn"].startswith("urn:li:msg_message:")
             for row in self.latest_by_attempt().values()
         )
 
