@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
 from hypothesis import HealthCheck, settings
 from hypothesis.configuration import set_hypothesis_home_dir
 
@@ -774,3 +775,21 @@ def pytest_runtest_makereport(item, call):
         result = report.get_result()
         result.outcome = "failed"
         result.longrepr = written
+
+
+@pytest.fixture(autouse=True)
+def _empty_pre_click_snapshot(request, monkeypatch):
+    """Sol R15: older send fakes answer get_conversation with the post-send
+    thread, so a real pre-click snapshot would already hold the new URN. They
+    get the empty set; test_ext_pre_click_snapshot.py exercises the real one."""
+    if "pre_click" in request.node.module.__name__:
+        return
+    try:
+        from linkedin_mcp_server.tools import ext
+    except Exception:
+        return
+
+    async def _empty(extractor, username, profile_urn):
+        return {"urns": [], "sha256": ext.snapshot_hash([])}
+
+    monkeypatch.setattr(ext, "_pre_click_snapshot", _empty)

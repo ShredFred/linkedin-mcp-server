@@ -120,7 +120,9 @@ def request_binds(post_data: str | None, message: str, marks: list[str]) -> bool
     target = [(k, v) for k, v in pairs if _TARGET_KEY.search(k) and v.strip() != wanted]
     if not any(hit(v) for _k, v in target):
         return False
-    return all(hit(v) for k, v in target if re.search("recipient", k, re.IGNORECASE))
+    # Sol R14: EVERY target field must name this send's target -- a matching
+    # previousThread beside a conversationUrn of another thread does not bind.
+    return all(hit(v) for _k, v in target)
 
 
 #: Env var naming a local directory for the one-time shape record of the
@@ -401,6 +403,19 @@ class SendResponseCapture:
     def _on_request(self, request: Any) -> None:
         self._started.append(request)
 
+    def _create_requests_started(self) -> int:
+        """Create calls carrying this text started after arm(), answered or not."""
+        n = 0
+        for request in list(self._started):
+            try:
+                if is_create_call(request.method, request.url) and request_carries_text(
+                    request.post_data, self._message
+                ):
+                    n += 1
+            except Exception:
+                n += 1  # unreadable: counts against uniqueness (fail closed)
+        return n
+
     def _on_response(self, response: Any) -> None:
         # Synchronous on purpose: the body is read in message_urn() inside the
         # call, never in a task detached from it.
@@ -443,13 +458,23 @@ class SendResponseCapture:
             # opt-in miss record says which POSTs were seen (no content)
             record_miss_once(list(self._started), self._message, len(responses))
             return None
+        if self._create_requests_started() != 1:
+            # Sol R14: a second create request with this text that started
+            # after arm() makes the answer ambiguous even while its own
+            # response is still outstanding.
+            return None
         response = responses[0]
         found: set[str] = set()
         with anyio.move_on_after(wait) as scope:
             payload, bound = await self._record(response, marks)
             # recount after the await: a second answer that arrived meanwhile
             # makes it ambiguous
-            if len(self._responses) != 1 or not bound or payload is None:
+            if (
+                len(self._responses) != 1
+                or self._create_requests_started() != 1
+                or not bound
+                or payload is None
+            ):
                 return None
             try:
                 if not 200 <= int(response.status) < 300:

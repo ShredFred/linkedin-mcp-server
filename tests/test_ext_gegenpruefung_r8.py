@@ -50,6 +50,7 @@ class _Resp:
             if body is not None
             else {"message": {"body": {"text": TEXT}}, "hostRecipientUrns": [PARTNER]}
         )
+        self.request.url = url
         self._payload = payload
 
     async def json(self):

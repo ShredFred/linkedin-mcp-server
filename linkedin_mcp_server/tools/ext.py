@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import hashlib
 import logging
 import os
 import random
@@ -483,6 +484,57 @@ def _book_deadline(
     return _deadline_answer(hit, not_done)
 
 
+class _SnapshotFailed(Exception):
+    """The pre-click thread snapshot could not be read completely."""
+
+
+def snapshot_hash(urns: list[str]) -> str:
+    """sha256 over the sorted message URNs, one per line (empty set: hash of "")."""
+    return hashlib.sha256("\n".join(sorted(urns)).encode("utf-8")).hexdigest()
+
+
+async def _pre_click_snapshot(
+    extractor: Any, username: str, profile_urn: str | None
+) -> dict[str, Any]:
+    """Sol R15: the message URNs of the thread with the recipient, read right
+    before the click in the same browser context.
+
+    No thread yet (proven absence) is the empty set. Anything that cannot be
+    read completely -- an undetermined structure, a message without URN, a
+    thread whose partner is not the recipient -- is no snapshot: the send is
+    refused before the click. A post-click message counts only when its URN is
+    outside this set.
+    """
+    from linkedin_mcp_server.core.exceptions import ConversationNotFoundError
+
+    try:
+        conv = await extractor.get_conversation(linkedin_username=username)
+    except ConversationNotFoundError:
+        conv = {"status": "no_conversation"}
+    except Exception as exc:
+        raise _SnapshotFailed(f"read: {type(exc).__name__}") from exc
+    if isinstance(conv, dict) and conv.get("status") == "no_conversation":
+        urns: list[str] = []
+    else:
+        if not isinstance(conv, dict) or conv.get("error") or conv.get("owner_conflict"):
+            raise _SnapshotFailed("unreadable")
+        msgs = conv.get("messages")
+        if not isinstance(msgs, list) or not conv.get("conversation_urn"):
+            raise _SnapshotFailed("structure undetermined")
+        if profile_urn:
+            partners = conv.get("partner_profile_urns")
+            if partners != [f"urn:li:fsd_profile:{profile_urn}"]:
+                raise _SnapshotFailed("thread partner is not the recipient")
+        urns = []
+        for m in msgs:
+            u = m.get("message_urn") if isinstance(m, dict) else None
+            if not structure.is_message_urn(u):
+                raise _SnapshotFailed("message without urn")
+            urns.append(u)
+        urns = sorted(set(urns))
+    return {"urns": urns, "sha256": snapshot_hash(urns)}
+
+
 async def _send_and_verify(
     extractor: Any,
     ledger: outreach.Ledger,
@@ -495,6 +547,7 @@ async def _send_and_verify(
     quota_check: Callable[[], dict[str, Any] | None] | None = None,
     attempt: str | None = None,
     profile_urn: str | None = None,
+    pre: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One send with a ledger row before and after, then a conversation read-back.
 
@@ -504,6 +557,30 @@ async def _send_and_verify(
     """
     sha = outreach.text_sha(message)
     attempt = attempt or uuid.uuid4().hex
+    if pre is None:
+        # Sol R15: the snapshot comes first, started_at only after it -- every
+        # message the service may later bind lies after the snapshot.
+        try:
+            pre = await _pre_click_snapshot(extractor, username, profile_urn)
+        except _SnapshotFailed as exc:
+            return {
+                "recipient": username,
+                "verified": False,
+                "status": "pre_click_snapshot_failed",
+                "detail": str(exc),
+                "retry_safe": True,
+            }
+        result = await _send_and_verify(
+            extractor, ledger, username, message, campaign=campaign,
+            allow_repeat=allow_repeat, canary_once=canary_once,
+            quota_check=quota_check, attempt=attempt, profile_urn=profile_urn,
+            pre=pre,
+        )
+        return {
+            **result,
+            "pre_click_message_urns": pre["urns"],
+            "pre_click_message_urns_sha256": pre["sha256"],
+        }
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     row = {
         "attempt": attempt,
@@ -520,6 +597,8 @@ async def _send_and_verify(
         "campaign": campaign,
         "status": "attempted",
         "started_at": started,
+        "pre_click_message_urns": pre["urns"],
+        "pre_click_message_urns_sha256": pre["sha256"],
     }
 
     def duplicate() -> dict[str, Any] | None:
@@ -623,7 +702,9 @@ async def _send_and_verify(
         }
     try:
         read = await _before_deadline(
-            lambda: _read_back(extractor, ledger, attempt, username, message, sent),
+            lambda: _read_back(
+                extractor, ledger, attempt, username, message, sent, pre=pre["urns"]
+            ),
             lambda: True,
             budget=budget,
         )
@@ -785,6 +866,8 @@ async def _read_back(
     username: str,
     message: str,
     sent: dict[str, Any],
+    *,
+    pre: list[str] | None = None,
 ) -> dict[str, Any]:
     """Conversation read-back after a send that answered sent=True."""
     await asyncio.sleep(random.uniform(3.0, 6.0))
@@ -819,6 +902,9 @@ async def _read_back(
     # "unverified" (phase clicked), however clean the read-back looks.
     send_urn = sent.get("message_urn")
     if not structure.is_message_urn(send_urn):
+        send_urn = None
+    # Sol R15: a URN already in the thread before the click is not this send.
+    if send_urn is not None and pre is not None and send_urn in set(pre):
         send_urn = None
 
     async def _try(lookup: dict[str, str]) -> bool:
