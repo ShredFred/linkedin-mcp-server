@@ -117,7 +117,9 @@ def test_inmail_budget_rechecked_at_send(monkeypatch):
     assert _inmail(monkeypatch, reader)["status"] == "pace_budget_spent"
     assert reader.calls == []
     assert not [
-        r for r in outreach.Ledger.default().rows() if r.get("kind") == "inmail"
+        r
+        for r in outreach.Ledger.default().rows()
+        if r.get("kind") == "inmail" and r.get("phase") != "pre_click_aborted"
     ]
 
 
@@ -1346,7 +1348,8 @@ def test_message_send_refuses_unfilled_template(monkeypatch, text):
         monkeypatch=monkeypatch,
     )
     assert out["status"] == "content_check_failed"
-    assert outreach.Ledger.default().rows() == []
+    # only the attempt's own pre_click_aborted row (2026-12-12), nothing booked
+    assert [r["phase"] for r in outreach.Ledger.default().rows()] == ["pre_click_aborted"]
     batch = _call(
         "send_campaign_batch",
         {
@@ -1359,7 +1362,8 @@ def test_message_send_refuses_unfilled_template(monkeypatch, text):
         monkeypatch=monkeypatch,
     )
     assert batch["status"] == "content_check_failed"
-    assert outreach.Ledger.default().rows() == []
+    # the batch books nothing; the one row is still send_message's own
+    assert [r["phase"] for r in outreach.Ledger.default().rows()] == ["pre_click_aborted"]
 
 
 def test_message_send_filled_text_passes_content_check():

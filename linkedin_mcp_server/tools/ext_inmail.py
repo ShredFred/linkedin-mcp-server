@@ -188,6 +188,8 @@ def register_ext_inmail_tools(
     mcp: ToolRegistrar, *, tool_timeout: float = DEFAULT_TOOL_TIMEOUT_SECONDS
 ) -> None:
     from linkedin_mcp_server.tools.ext import (
+        _new_attempt,
+        _tracked,
         _before_deadline,
         _book_attempt,
         _book_deadline,
@@ -217,8 +219,12 @@ def register_ext_inmail_tools(
         allow_repeat: bool = False,
         allow_open_profile: bool = False,
         credits_before: int | None = None,
+        client_attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """
+        Every call answers attempt_id and phase (see send_message);
+        attempt_id_reused / invalid_input (field client_attempt_id) refuse a
+        reused or malformed client_attempt_id without a ledger row.
         Send one InMail through Sales Navigator (spends one credit) to a
         2nd/3rd-degree member. Dry run unless confirm: opens the composer,
         reads the credit line, fills subject and body, verifies, discards.
@@ -266,201 +272,231 @@ def register_ext_inmail_tools(
         not_sent (retry_safe=true, deadline before the send click, nothing
         left, no credit spent) or unknown (retry_safe=false, as above).
         """
-        ident = linkedin_username or profile_url
-        if not ident:
-            return {"status": "recipient_required"}
-        if credits_before is not None and not _is_count(credits_before):
-            return {"status": "invalid_credits_before"}
-        username, bad = _recipient(ident)
-        if bad:
-            return bad
-        assert username is not None
-        refusal = precheck_inmail(username, subject, body) or repeat_refusal(
-            username, allow_repeat
-        )
-        if refusal:
-            return {"recipient": username, **refusal}
         ledger = outreach.Ledger.default()
-        previous = ledger.already_contacted("inmail", username, None)
-        if previous and not allow_repeat:
-            return {"recipient": username, "status": "duplicate", "previous": previous}
-        if confirm:
-            # Peek only: the browser step below may still end without sending
-            # (first_degree, open_profile, no credits), and that must not use
-            # up one of five InMails a day. Booked with the attempt row.
-            spent = _peek("inmail")
-            if spent:
-                return {"recipient": username, **spent}
+        attempt, refused_id = _new_attempt(ledger, client_attempt_id)
+        if refused_id:
+            return refused_id
+        assert attempt is not None
+        ident0 = linkedin_username or profile_url
+        async def _inmail_call(
+            ctx: Context,
+            ledger: outreach.Ledger,
+            attempt: str,
+            subject: str,
+            body: str,
+            linkedin_username: str | None,
+            profile_url: str | None,
+            confirm: bool,
+            allow_repeat: bool,
+            allow_open_profile: bool,
+            credits_before: int | None,
+        ) -> dict[str, Any]:
+            ident = linkedin_username or profile_url
+            if not ident:
+                return {"status": "recipient_required"}
+            if credits_before is not None and not _is_count(credits_before):
+                return {"status": "invalid_credits_before"}
+            username, bad = _recipient(ident)
+            if bad:
+                return bad
+            assert username is not None
+            refusal = precheck_inmail(username, subject, body) or repeat_refusal(
+                username, allow_repeat
+            )
+            if refusal:
+                return {"recipient": username, **refusal}
+            previous = ledger.already_contacted("inmail", username, None)
+            if previous and not allow_repeat:
+                return {"recipient": username, "status": "duplicate", "previous": previous}
+            if confirm:
+                # Peek only: the browser step below may still end without sending
+                # (first_degree, open_profile, no credits), and that must not use
+                # up one of five InMails a day. Booked with the attempt row.
+                spent = _peek("inmail")
+                if spent:
+                    return {"recipient": username, **spent}
 
-        async def body_fn(ex: Any) -> dict[str, Any]:
-            spent = _pace("profile_view", tool="send_inmail")
-            if spent:
-                return {"recipient": username, **spent}
-            reader = _reader(ex)
-            balance_before: int | None = None
-            if allow_open_profile and confirm:
-                # Free lines name no balance: it is known before the composer
-                # opens, never read inside the send deadline.
-                balance_before = credits_before
-                if balance_before is None:
-                    balance_before = _cached_balance()
-                if balance_before is None:
-                    # A page read like inmail_credits, paced as one.
-                    spent = _pace("page_read", tool="send_inmail")
-                    if spent:
-                        return {"recipient": username, **spent}
-                    read: Any = None
-                    with anyio.move_on_after(BALANCE_READ_SECONDS):
-                        try:
-                            read = (await reader.inmail_credits()).get("remaining")
-                        except Exception:
-                            read = None
-                    balance_before = read if _is_count(read) else None
-                    _remember_balance(balance_before)
-                    _resolve_free_checks(ledger, balance_before)
-            target = await reader.inmail_target(username)
-            if target["status"] == "first_degree":
-                return {
-                    "recipient": username,
-                    "status": "first_degree",
-                    "hint": "1st-degree connection: use send_message",
-                    "target": target,
-                }
-            if target["status"] != "ok":
-                return {"recipient": username, **target}
-            # Subject and body both: "Hallo Herr Maier" in the subject line
-            # greets the previous recipient just as visibly as in the body.
-            findings = [
-                f
-                for text in (subject, body)
-                for f in check_message(text, target.get("name"))
-                if f["code"].startswith("salutation")
-            ]
-            if findings:
-                return {
-                    "recipient": username,
-                    "status": "content_check_failed",
-                    "findings": findings,
-                    "target_name": target.get("name"),
-                }
-            if not confirm:
-                result = await reader.inmail(
-                    target,
-                    subject,
-                    body,
-                    confirm=False,
-                    allow_open_profile=allow_open_profile,
-                )
-                return {"recipient": username, "target": target, **result}
-            attempt = uuid.uuid4().hex
-            sha = outreach.text_sha(subject + "\n" + body)
-            row = {
-                "attempt": attempt,
-                "kind": "inmail",
-                "recipient": outreach.recipient_key(username),
-                "text_sha": sha,
-                "text_head": outreach.text_head(subject),
-                "text_anchor": outreach.text_anchor(body),
-                "status": "attempted",
-                "started_at": _now(),
-            }
-            refused = _book_attempt(
-                ledger,
-                "inmail",
-                row,
-                tool="send_inmail",
-                duplicate=None
-                if allow_repeat
-                else (lambda: ledger.already_contacted("inmail", username, None)),
-            )
-            if refused:
-                return {"recipient": username, **refused}
-            # From the click on, a pending free-send comparison would count
-            # this InMail's credit too.
-            _void_free_checks(ledger, "another InMail sent before the check")
-            # The balance may change with this click: a cached value must not
-            # stand in for the inbox at the next Open Profile send (its
-            # balance_before == 0 stop). A paid send re-reads it afterwards.
-            _balance.update(remaining=None, at=None)
-            extra = (
-                {"balance_before": balance_before, "defer_credit_check": True}
-                if allow_open_profile
-                else {}
-            )
-            try:
-                result = await _before_deadline(
-                    lambda: reader.inmail(
+            async def body_fn(ex: Any) -> dict[str, Any]:
+                spent = _pace("profile_view", tool="send_inmail")
+                if spent:
+                    return {"recipient": username, **spent}
+                reader = _reader(ex)
+                balance_before: int | None = None
+                if allow_open_profile and confirm:
+                    # Free lines name no balance: it is known before the composer
+                    # opens, never read inside the send deadline.
+                    balance_before = credits_before
+                    if balance_before is None:
+                        balance_before = _cached_balance()
+                    if balance_before is None:
+                        # A page read like inmail_credits, paced as one.
+                        spent = _pace("page_read", tool="send_inmail")
+                        if spent:
+                            return {"recipient": username, **spent}
+                        read: Any = None
+                        with anyio.move_on_after(BALANCE_READ_SECONDS):
+                            try:
+                                read = (await reader.inmail_credits()).get("remaining")
+                            except Exception:
+                                read = None
+                        balance_before = read if _is_count(read) else None
+                        _remember_balance(balance_before)
+                        _resolve_free_checks(ledger, balance_before)
+                target = await reader.inmail_target(username)
+                if target["status"] == "first_degree":
+                    return {
+                        "recipient": username,
+                        "status": "first_degree",
+                        "hint": "1st-degree connection: use send_message",
+                        "target": target,
+                    }
+                if target["status"] != "ok":
+                    return {"recipient": username, **target}
+                # Subject and body both: "Hallo Herr Maier" in the subject line
+                # greets the previous recipient just as visibly as in the body.
+                findings = [
+                    f
+                    for text in (subject, body)
+                    for f in check_message(text, target.get("name"))
+                    if f["code"].startswith("salutation")
+                ]
+                if findings:
+                    return {
+                        "recipient": username,
+                        "status": "content_check_failed",
+                        "findings": findings,
+                        "target_name": target.get("name"),
+                    }
+                if not confirm:
+                    result = await reader.inmail(
                         target,
                         subject,
                         body,
-                        confirm=True,
+                        confirm=False,
                         allow_open_profile=allow_open_profile,
-                        **extra,
-                    ),
-                    lambda: getattr(reader, "clicked", True),
+                    )
+                    return {"recipient": username, "target": target, **result}
+                sha = outreach.text_sha(subject + "\n" + body)
+                row = {
+                    "attempt": attempt,
+                    "kind": "inmail",
+                    "recipient": outreach.recipient_key(username),
+                    "text_sha": sha,
+                    "text_head": outreach.text_head(subject),
+                    "text_anchor": outreach.text_anchor(body),
+                    "status": "attempted",
+                    "started_at": _now(),
+                }
+                refused = _book_attempt(
+                    ledger,
+                    "inmail",
+                    row,
+                    tool="send_inmail",
+                    duplicate=None
+                    if allow_repeat
+                    else (lambda: ledger.already_contacted("inmail", username, None)),
                 )
-            except BaseException:
-                # Before the send click nothing left: not_sent neither counts
-                # nor blocks. After it the InMail may be out: unknown.
-                clicked = getattr(reader, "clicked", True)
+                if refused:
+                    return {"recipient": username, **refused}
+                # From the click on, a pending free-send comparison would count
+                # this InMail's credit too.
+                _void_free_checks(ledger, "another InMail sent before the check")
+                # The balance may change with this click: a cached value must not
+                # stand in for the inbox at the next Open Profile send (its
+                # balance_before == 0 stop). A paid send re-reads it afterwards.
+                _balance.update(remaining=None, at=None)
+                extra = (
+                    {"balance_before": balance_before, "defer_credit_check": True}
+                    if allow_open_profile
+                    else {}
+                )
+                try:
+                    result = await _before_deadline(
+                        lambda: reader.inmail(
+                            target,
+                            subject,
+                            body,
+                            confirm=True,
+                            allow_open_profile=allow_open_profile,
+                            **extra,
+                        ),
+                        lambda: getattr(reader, "clicked", True),
+                    )
+                except BaseException:
+                    # Before the send click nothing left: not_sent neither counts
+                    # nor blocks. After it the InMail may be out: unknown.
+                    clicked = getattr(reader, "clicked", True)
+                    ledger.append(
+                        {
+                            "attempt": attempt,
+                            "status": "unknown" if clicked else "not_sent",
+                            "detail": "exception during send"
+                            if clicked
+                            else "exception before send",
+                        }
+                    )
+                    raise
+                if isinstance(result, _DeadlineHit):
+                    return {
+                        "recipient": username,
+                        **_book_deadline(ledger, attempt, result, "not_sent"),
+                    }
+                status = result["status"] if result.get("sent") else "not_sent"
+                # Only an Open Profile send carries the free marks: every other
+                # row keeps exactly its earlier shape.
+                free_marks = (
+                    {
+                        "open_profile": True,
+                        "free": True,
+                        "credit_check": result.get("credit_check"),
+                        # None: the balance could not be compared (unknown).
+                        "credit_spent_despite_free": result.get(
+                            "credit_spent_despite_free"
+                        ),
+                    }
+                    if result.get("open_profile")
+                    else {}
+                )
+                if result.get("credit_check") == "deferred":
+                    if balance_before is None:
+                        # Nothing to compare against later: say so now.
+                        result = {**result, "credit_check": "unavailable"}
+                        free_marks["credit_check"] = "unavailable"
+                    else:
+                        _pending_free_checks[attempt] = balance_before
+                _remember_balance(_remaining(result.get("credits_after")))
                 ledger.append(
                     {
+                        **free_marks,
                         "attempt": attempt,
-                        "status": "unknown" if clicked else "not_sent",
-                        "detail": "exception during send"
-                        if clicked
-                        else "exception before send",
+                        "status": status,
+                        "detail": result["status"],
+                        "credits_before": _remaining(result.get("credits")),
+                        "credits_after": _remaining(result.get("credits_after")),
+                        "url": result.get("url"),
                     }
                 )
-                raise
-            if isinstance(result, _DeadlineHit):
                 return {
                     "recipient": username,
-                    **_book_deadline(ledger, attempt, result, "not_sent"),
-                }
-            status = result["status"] if result.get("sent") else "not_sent"
-            # Only an Open Profile send carries the free marks: every other
-            # row keeps exactly its earlier shape.
-            free_marks = (
-                {
-                    "open_profile": True,
-                    "free": True,
-                    "credit_check": result.get("credit_check"),
-                    # None: the balance could not be compared (unknown).
-                    "credit_spent_despite_free": result.get(
-                        "credit_spent_despite_free"
-                    ),
-                }
-                if result.get("open_profile")
-                else {}
-            )
-            if result.get("credit_check") == "deferred":
-                if balance_before is None:
-                    # Nothing to compare against later: say so now.
-                    result = {**result, "credit_check": "unavailable"}
-                    free_marks["credit_check"] = "unavailable"
-                else:
-                    _pending_free_checks[attempt] = balance_before
-            _remember_balance(_remaining(result.get("credits_after")))
-            ledger.append(
-                {
-                    **free_marks,
+                    "target": target,
                     "attempt": attempt,
-                    "status": status,
-                    "detail": result["status"],
-                    "credits_before": _remaining(result.get("credits")),
-                    "credits_after": _remaining(result.get("credits_after")),
-                    "url": result.get("url"),
+                    **result,
                 }
-            )
-            return {
-                "recipient": username,
-                "target": target,
-                "attempt": attempt,
-                **result,
-            }
 
-        return await _run(ctx, "send_inmail", body_fn)
+            return await _run(ctx, "send_inmail", body_fn)
+
+        return await _tracked(
+            ledger,
+            attempt,
+            kind="inmail",
+            tool="send_inmail",
+            recipient=_recipient(ident0)[0] if ident0 else None,
+            body=lambda: _inmail_call(
+                ctx, ledger, attempt, subject, body, linkedin_username,
+                profile_url, confirm, allow_repeat, allow_open_profile,
+                credits_before,
+            ),
+        )
 
     @mcp.tool(
         timeout=tool_timeout,

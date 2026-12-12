@@ -61,6 +61,43 @@ _COUNTED = _COUNTED | {"posted_verified", "withdrawn", "still_pending"}
 _COUNTED = _COUNTED | {"reposted", "undone", "undo_unverified"}
 
 
+# Attempt phases (2026-12-12). Every write-tool ledger row carries attempt_id
+# and phase, so a caller can tell from the ledger alone whether a click can
+# have happened. Only pre_click_aborted proves that nothing left; an unknown
+# status is never mapped to it (fail closed).
+PHASE_PRE_CLICK_ABORTED = "pre_click_aborted"
+PHASE_CLICKED = "clicked"
+PHASE_VERIFIED = "verified"
+PHASE_UNKNOWN = "unknown"
+_PRE_CLICK_STATUSES = {
+    "not_sent",
+    "not_posted",
+    "not_done",
+    "aborted_pre_click",
+}
+_CLICKED_STATUSES = {"sent", "unverified", "posted", "posted_unverified"}
+_VERIFIED_STATUSES = {"verified", "posted_verified"}
+_ATTEMPT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,63}")
+
+
+def attempt_phase(status: Any) -> str:
+    """The phase a ledger status stands for; unknown unless proven otherwise."""
+    if not isinstance(status, str):
+        return PHASE_UNKNOWN
+    if status in _PRE_CLICK_STATUSES:
+        return PHASE_PRE_CLICK_ABORTED
+    if status in _VERIFIED_STATUSES:
+        return PHASE_VERIFIED
+    if status in _CLICKED_STATUSES:
+        return PHASE_CLICKED
+    return PHASE_UNKNOWN
+
+
+def valid_attempt_id(value: Any) -> bool:
+    """A caller-chosen attempt id: 8-64 of [A-Za-z0-9_-] (a UUID fits)."""
+    return isinstance(value, str) and bool(_ATTEMPT_ID_RE.fullmatch(value))
+
+
 def state_file(name: str, base: Path | None = None) -> Path:
     """Default location of a fork state file (under ~/.linkedin-mcp).
 
@@ -248,6 +285,9 @@ class Ledger:
     def append(self, row: dict[str, Any]) -> dict[str, Any]:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         row = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), **row}
+        if row.get("attempt") and "status" in row:
+            row.setdefault("attempt_id", row["attempt"])
+            row.setdefault("phase", attempt_phase(row["status"]))
         if "account" not in row:
             account = self.account()
             if account:

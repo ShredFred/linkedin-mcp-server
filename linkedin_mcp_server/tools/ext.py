@@ -484,6 +484,8 @@ async def _send_and_verify(
     campaign: str | None,
     allow_repeat: bool = False,
     quota_check: Callable[[], dict[str, Any] | None] | None = None,
+    attempt: str | None = None,
+    profile_urn: str | None = None,
 ) -> dict[str, Any]:
     """One send with a ledger row before and after, then a conversation read-back.
 
@@ -492,11 +494,12 @@ async def _send_and_verify(
     and text both pass the check outside the lock, only one may send.
     """
     sha = outreach.text_sha(message)
-    attempt = uuid.uuid4().hex
+    attempt = attempt or uuid.uuid4().hex
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     row = {
         "attempt": attempt,
         "kind": "message",
+        **({"recipient_urn": f"urn:li:fsd_profile:{profile_urn}"} if profile_urn else {}),
         "recipient": outreach.recipient_key(username),
         "text_sha": sha,
         "text_head": outreach.text_head(message),
@@ -531,7 +534,12 @@ async def _send_and_verify(
     budget = _write_budget()
     try:
         sent = await _before_deadline(
-            lambda: extractor.send_message(username, message, confirm_send=True),
+            lambda: extractor.send_message(
+                username,
+                message,
+                confirm_send=True,
+                **({"profile_urn": profile_urn} if profile_urn else {}),
+            ),
             lambda: _message_dispatched(extractor),
             budget=budget,
         )
@@ -616,6 +624,114 @@ async def _send_and_verify(
         # A final row already written (verified) is never downgraded.
         _close_unverified(ledger, attempt, "read-back interrupted")
         raise
+
+
+def _new_attempt(
+    ledger: outreach.Ledger, client_attempt_id: str | None
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The attempt id of one write call: the caller's, or a fresh UUID.
+
+    A caller-chosen id already in the ledger is refused without a new row:
+    a second row under that id could overwrite the first attempt's phase,
+    and the caller's retry logic reads exactly that phase.
+    """
+    if client_attempt_id is None:
+        return uuid.uuid4().hex, None
+    if not outreach.valid_attempt_id(client_attempt_id):
+        return None, {
+            "status": "invalid_input",
+            "field": "client_attempt_id",
+            "detail": "8-64 characters of A-Z a-z 0-9 _ -",
+            "retry_safe": True,
+        }
+    previous = ledger.latest_by_attempt().get(client_attempt_id)
+    if previous is not None:
+        return None, {
+            "status": "attempt_id_reused",
+            "attempt_id": client_attempt_id,
+            "phase": previous.get("phase")
+            or outreach.attempt_phase(previous.get("status")),
+            "retry_safe": False,
+        }
+    return client_attempt_id, None
+
+
+def _seal_attempt(
+    ledger: outreach.Ledger,
+    attempt: str,
+    *,
+    kind: str,
+    tool: str,
+    recipient: str | None,
+    detail: str,
+) -> dict[str, Any]:
+    """The attempt's merged ledger state; books pre_click_aborted if unbooked.
+
+    Every write tool books its attempted row before any click, so an attempt
+    without a row provably clicked nothing.
+    """
+    current = ledger.latest_by_attempt().get(attempt)
+    if current is not None:
+        return current
+    return ledger.append(
+        {
+            "attempt": attempt,
+            # Without a readable recipient the row names no person: a send
+            # kind there would read as an incomplete send to ledger readers.
+            "kind": kind if recipient else f"{kind}_refused",
+            "tool": tool,
+            "recipient": outreach.recipient_key(recipient) if recipient else None,
+            "status": "aborted_pre_click",
+            "detail": detail,
+        }
+    )
+
+
+async def _tracked(
+    ledger: outreach.Ledger,
+    attempt: str,
+    *,
+    kind: str,
+    tool: str,
+    recipient: str | None,
+    body: Callable[[], Any],
+) -> dict[str, Any]:
+    """Run one write call under its attempt id; answer with id and phase."""
+    try:
+        result = await body()
+    except BaseException as exc:
+        try:
+            _seal_attempt(
+                ledger,
+                attempt,
+                kind=kind,
+                tool=tool,
+                recipient=recipient,
+                detail=f"exception: {type(exc).__name__}",
+            )
+        except Exception:
+            logger.warning("could not seal attempt %s", attempt, exc_info=True)
+        raise
+    if result.get("status") == "dry_run":
+        # A dry run is no write attempt: no row (its id is never booked, so a
+        # later real call may still use it).
+        return {**result, "attempt_id": attempt, "phase": outreach.PHASE_PRE_CLICK_ABORTED}
+    state = _seal_attempt(
+        ledger,
+        attempt,
+        kind=kind,
+        tool=tool,
+        recipient=recipient,
+        detail=str(result.get("status") or "no status"),
+    )
+    phase = state.get("phase") or outreach.attempt_phase(state.get("status"))
+    return {**result, "attempt_id": attempt, "phase": phase}
+
+
+def _profile_urn_or_none(value: str) -> str | None:
+    """A recipient profile URN (urn:li:fsd_profile:ACoA... or bare ACoA...)."""
+    match = re.fullmatch(r"(?:urn:li:fsd_profile:)?(ACoA[A-Za-z0-9_-]{8,})", value.strip())
+    return match.group(1) if match else None
 
 
 def _message_dispatched(extractor: Any) -> bool:
@@ -1409,9 +1525,20 @@ def register_ext_tools(
         confirm_send: bool,
         ctx: Context,
         allow_repeat: bool = False,
+        client_attempt_id: str | None = None,
+        recipient_profile_urn: str | None = None,
     ) -> dict[str, Any]:
         """
         Without confirm_send=true this is a dry run only: nothing is sent.
+        Every call carries an attempt_id (client_attempt_id if given, else a
+        fresh UUID) and a phase: pre_click_aborted (provably nothing sent; the
+        only retry-safe phase), clicked, verified or unknown. Each outcome,
+        refusals included, is one ledger row under that id. A client_attempt_id
+        already in the ledger is refused as attempt_id_reused; a malformed
+        client_attempt_id or recipient_profile_urn as invalid_input (field).
+        recipient_profile_urn (urn:li:fsd_profile:ACoA... or ACoA...): the
+        loaded profile's URN must equal it before the submit click, else
+        not_sent (phase pre_click_aborted).
         Send one message (multi-line allowed via LF) and read the conversation
         back to confirm the whole text arrived. Every attempt is recorded in the
         outreach ledger; the same text is never sent twice to the same person
@@ -1438,53 +1565,101 @@ def register_ext_tools(
         came before the submit click), unknown (retry_safe=false: after it)
         or unverified (retry_safe=false: sent, the read-back was cut).
         """
-        username, bad = _recipient(linkedin_username)
-        if bad:
-            return bad
-        assert username is not None
-        if has_markup(message):
-            # Documented limit (2026-10-09): a 1:1 message has no @-mention
-            # entity; the markup would arrive as literal brackets.
-            return {
-                "recipient": username,
-                "status": "mention_not_supported_in_messages",
-                "message": "LinkedIn messages carry no @-mentions; write the name as plain text.",
-            }
-        refusal = refuse_an_invalid_message(username, message)
-        if refusal is not None:
-            return refusal
-        content = check_message_content(message)
-        if content:
-            return {"recipient": username, **content}
-        canary_key = outreach.recipient_key(outreach.DEFAULT_CANARY)
-        if allow_repeat and outreach.recipient_key(username) != canary_key:
-            # A repeat to a real person is a second copy of the same text in
-            # their inbox -- the retry after an "unknown" is exactly that case.
-            return {
-                "recipient": username,
-                "status": "repeat_not_allowed",
-                "detail": "allow_repeat is for the canary only",
-            }
         ledger = outreach.Ledger.default()
-        previous = ledger.already_contacted(
-            "message", username, outreach.text_sha(message)
-        )
-        if previous and not allow_repeat:
-            return {"recipient": username, "status": "duplicate", "previous": previous}
-        if not confirm_send:
-            return {
-                "recipient": username,
-                "status": "dry_run",
-                "ledger": str(ledger.path),
-            }
-        refusal = _pace("message", tool="send_message")
-        if refusal:
-            return {"recipient": username, **refusal}
-        return await _run(
-            ctx,
-            "send_message",
-            lambda ex: _send_and_verify(
-                ex, ledger, username, message, campaign=None, allow_repeat=allow_repeat
+        attempt, refused = _new_attempt(ledger, client_attempt_id)
+        if refused:
+            return refused
+        assert attempt is not None
+        urn: str | None = None
+        if recipient_profile_urn is not None:
+            urn = _profile_urn_or_none(recipient_profile_urn)
+            if urn is None:
+                return {
+                    "status": "invalid_input",
+                    "field": "recipient_profile_urn",
+                    "retry_safe": True,
+                }
+        async def _send_message_call(
+            ctx: Context,
+            ledger: outreach.Ledger,
+            attempt: str,
+            linkedin_username: str,
+            message: str,
+            confirm_send: bool,
+            allow_repeat: bool,
+            profile_urn: str | None,
+        ) -> dict[str, Any]:
+            username, bad = _recipient(linkedin_username)
+            if bad:
+                return bad
+            assert username is not None
+            if has_markup(message):
+                # Documented limit (2026-10-09): a 1:1 message has no @-mention
+                # entity; the markup would arrive as literal brackets.
+                return {
+                    "recipient": username,
+                    "status": "mention_not_supported_in_messages",
+                    "message": "LinkedIn messages carry no @-mentions; write the name as plain text.",
+                }
+            refusal = refuse_an_invalid_message(username, message)
+            if refusal is not None:
+                return refusal
+            content = check_message_content(message)
+            if content:
+                return {"recipient": username, **content}
+            canary_key = outreach.recipient_key(outreach.DEFAULT_CANARY)
+            if allow_repeat and outreach.recipient_key(username) != canary_key:
+                # A repeat to a real person is a second copy of the same text in
+                # their inbox -- the retry after an "unknown" is exactly that case.
+                return {
+                    "recipient": username,
+                    "status": "repeat_not_allowed",
+                    "detail": "allow_repeat is for the canary only",
+                }
+            previous = ledger.already_contacted(
+                "message", username, outreach.text_sha(message)
+            )
+            if previous and not allow_repeat:
+                return {"recipient": username, "status": "duplicate", "previous": previous}
+            if not confirm_send:
+                return {
+                    "recipient": username,
+                    "status": "dry_run",
+                    "ledger": str(ledger.path),
+                }
+            refusal = _pace("message", tool="send_message")
+            if refusal:
+                return {"recipient": username, **refusal}
+            return await _run(
+                ctx,
+                "send_message",
+                lambda ex: _send_and_verify(
+                    ex,
+                    ledger,
+                    username,
+                    message,
+                    campaign=None,
+                    allow_repeat=allow_repeat,
+                    attempt=attempt,
+                    profile_urn=profile_urn,
+                ),
+            )
+
+        return await _tracked(
+            ledger,
+            attempt,
+            kind="message",
+            tool="send_message",
+            recipient=_recipient(linkedin_username)[0],
+            body=lambda: _send_message_call(
+                ctx,
+                ledger,
+                attempt,
+                linkedin_username,
+                message,
+                confirm_send,
+                allow_repeat,
+                urn,
             ),
         )
 
@@ -1745,9 +1920,13 @@ def register_ext_tools(
         invites_per_day: Annotated[
             int, Field(ge=1, le=outreach.INVITES_PER_DAY_MAX)
         ] = outreach.INVITES_PER_DAY_DEFAULT,
+        client_attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """
         Without confirm_send=true this is a dry run only: nothing is sent.
+        Every call answers attempt_id and phase (see send_message);
+        attempt_id_reused / invalid_input (field client_attempt_id) refuse a
+        reused or malformed client_attempt_id without a ledger row.
         Connection request behind the ledger: refuses once today's invite cap
         (default 20, max 25) or the rolling 7-day cap (100) is reached, and never
         invites the same person twice. The attempted row is the booking: it is
@@ -1774,99 +1953,128 @@ def register_ext_tools(
         send click, no invite booked) or unknown (retry_safe=false, may have
         left; the person stays blocked). mention_not_supported_in_messages: @-mention markup in the invitation note.
         """
-        username, bad = _recipient(linkedin_username)
-        if bad:
-            return bad
-        assert username is not None
-        refusal = check_invite_note(note)
-        if refusal:
-            return {"recipient": username, **refusal}
         ledger = outreach.Ledger.default()
-        previous = ledger.already_contacted("invite", username, None)
-        if previous:
-            return {"recipient": username, "status": "duplicate", "previous": previous}
-        q = outreach.quota(ledger, messages_per_day=0, invites_per_day=invites_per_day)
-        if q["invites_left_today"] <= 0:
-            return {"recipient": username, "status": "cap_reached", "quota": q}
-        if not confirm_send:
-            return {"recipient": username, "status": "dry_run", "quota": q}
-        refusal = _pace("invite", tool="connect_with_person")
-        if refusal:
-            return {"recipient": username, **refusal}
+        attempt, refused = _new_attempt(ledger, client_attempt_id)
+        if refused:
+            return refused
+        assert attempt is not None
+        async def _connect_call(
+            ctx: Context,
+            ledger: outreach.Ledger,
+            attempt: str,
+            linkedin_username: str,
+            confirm_send: bool,
+            note: str | None,
+            invites_per_day: int,
+        ) -> dict[str, Any]:
+            username, bad = _recipient(linkedin_username)
+            if bad:
+                return bad
+            assert username is not None
+            refusal = check_invite_note(note)
+            if refusal:
+                return {"recipient": username, **refusal}
+            previous = ledger.already_contacted("invite", username, None)
+            if previous:
+                return {"recipient": username, "status": "duplicate", "previous": previous}
+            q = outreach.quota(ledger, messages_per_day=0, invites_per_day=invites_per_day)
+            if q["invites_left_today"] <= 0:
+                return {"recipient": username, "status": "cap_reached", "quota": q}
+            if not confirm_send:
+                return {"recipient": username, "status": "dry_run", "quota": q}
+            refusal = _pace("invite", tool="connect_with_person")
+            if refusal:
+                return {"recipient": username, **refusal}
 
-        async def body(ex: Any) -> dict[str, Any]:
-            attempt = uuid.uuid4().hex
-            row = {
-                "attempt": attempt,
-                "kind": "invite",
-                "recipient": outreach.recipient_key(username),
-                "status": "attempted",
-                "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            }
-            refused = _book_attempt(
-                ledger,
-                "invite",
-                row,
-                tool="connect_with_person",
-                duplicate=lambda: ledger.already_contacted("invite", username, None),
-            )
-            if refused:
-                return {"recipient": username, **refused}
-            try:
-                res = await _before_deadline(
-                    lambda: ex.connect_with_person(username, note=note),
-                    lambda: getattr(ex, "invite_send_clicked", True),
+            async def body(ex: Any) -> dict[str, Any]:
+                row = {
+                    "attempt": attempt,
+                    "kind": "invite",
+                    "recipient": outreach.recipient_key(username),
+                    "status": "attempted",
+                    "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                }
+                refused = _book_attempt(
+                    ledger,
+                    "invite",
+                    row,
+                    tool="connect_with_person",
+                    duplicate=lambda: ledger.already_contacted("invite", username, None),
                 )
-            except BaseException:
-                # An extractor without the click marker is treated as clicked:
-                # fail closed, the attempt blocks a retry.
-                clicked = bool(getattr(ex, "invite_send_clicked", True))
-                ledger.append(
-                    {
-                        "attempt": attempt,
-                        "status": "unknown" if clicked else "not_sent",
-                        "detail": "exception after the send click"
-                        if clicked
-                        else "exception before the send click",
+                if refused:
+                    return {"recipient": username, **refused}
+                try:
+                    res = await _before_deadline(
+                        lambda: ex.connect_with_person(username, note=note),
+                        lambda: getattr(ex, "invite_send_clicked", True),
+                    )
+                except BaseException:
+                    # An extractor without the click marker is treated as clicked:
+                    # fail closed, the attempt blocks a retry.
+                    clicked = bool(getattr(ex, "invite_send_clicked", True))
+                    ledger.append(
+                        {
+                            "attempt": attempt,
+                            "status": "unknown" if clicked else "not_sent",
+                            "detail": "exception after the send click"
+                            if clicked
+                            else "exception before the send click",
+                        }
+                    )
+                    raise
+                if isinstance(res, _DeadlineHit):
+                    return {
+                        "recipient": username,
+                        **_book_deadline(ledger, attempt, res, "not_sent"),
                     }
-                )
-                raise
-            if isinstance(res, _DeadlineHit):
+                clicked = bool(getattr(ex, "invite_send_clicked", True))
+                raw = str(res.get("status", ""))
+                # connected/accepted: an invitation left or one was accepted.
+                # pending/already_connected: nothing new left -> not counted.
+                # send_failed: may or may not have left -> unknown, blocks a retry.
+                status = {
+                    "connected": "sent",
+                    "accepted": "sent",
+                    "pending": "skipped",
+                    "already_connected": "skipped",
+                    "send_failed": "unknown",
+                    # Anything unrecognised may have sent: blocking, not retry-safe.
+                }.get(raw, "unknown")
+                # follow_only, unavailable, connect_unavailable and
+                # custom_note_limit_reached normally come before any send click,
+                # but can follow one (Enter fallback, a dialog that closes slowly,
+                # a button that turned into Follow after the click). Only the
+                # click marker can tell: not clicked -> not_sent and retry-safe;
+                # possibly clicked -> unknown, which blocks a second invitation.
+                if raw in _CLICK_DECIDES:
+                    status = "unknown" if clicked else "not_sent"
+                ledger.append({"attempt": attempt, "status": status, "detail": raw})
                 return {
                     "recipient": username,
-                    **_book_deadline(ledger, attempt, res, "not_sent"),
+                    "result": res,
+                    "quota": outreach.quota(
+                        ledger, messages_per_day=0, invites_per_day=invites_per_day
+                    ),
                 }
-            clicked = bool(getattr(ex, "invite_send_clicked", True))
-            raw = str(res.get("status", ""))
-            # connected/accepted: an invitation left or one was accepted.
-            # pending/already_connected: nothing new left -> not counted.
-            # send_failed: may or may not have left -> unknown, blocks a retry.
-            status = {
-                "connected": "sent",
-                "accepted": "sent",
-                "pending": "skipped",
-                "already_connected": "skipped",
-                "send_failed": "unknown",
-                # Anything unrecognised may have sent: blocking, not retry-safe.
-            }.get(raw, "unknown")
-            # follow_only, unavailable, connect_unavailable and
-            # custom_note_limit_reached normally come before any send click,
-            # but can follow one (Enter fallback, a dialog that closes slowly,
-            # a button that turned into Follow after the click). Only the
-            # click marker can tell: not clicked -> not_sent and retry-safe;
-            # possibly clicked -> unknown, which blocks a second invitation.
-            if raw in _CLICK_DECIDES:
-                status = "unknown" if clicked else "not_sent"
-            ledger.append({"attempt": attempt, "status": status, "detail": raw})
-            return {
-                "recipient": username,
-                "result": res,
-                "quota": outreach.quota(
-                    ledger, messages_per_day=0, invites_per_day=invites_per_day
-                ),
-            }
 
-        return await _run(ctx, "connect_with_person", body)
+            return await _run(ctx, "connect_with_person", body)
+
+        return await _tracked(
+            ledger,
+            attempt,
+            kind="invite",
+            tool="connect_with_person",
+            recipient=_recipient(linkedin_username)[0],
+            body=lambda: _connect_call(
+                ctx,
+                ledger,
+                attempt,
+                linkedin_username,
+                confirm_send,
+                note,
+                invites_per_day,
+            ),
+        )
 
     @mcp.tool(
         timeout=30,

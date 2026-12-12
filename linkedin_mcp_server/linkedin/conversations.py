@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import quote_plus
 
+import asyncio
 import logging
 import re
 
@@ -16,6 +17,7 @@ from linkedin_mcp_server.core.exceptions import (
     InvalidReferenceError,
     LinkedInOperationError,
 )
+from linkedin_mcp_server.linkedin import ext_message_structure as structure
 from linkedin_mcp_server.linkedin.content import PageContentReader
 from linkedin_mcp_server.linkedin.identifiers import (
     messaging_thread_url,
@@ -955,22 +957,59 @@ class ConversationReader:
                 "Provide at least one of linkedin_username or thread_id"
             )
 
-        if thread_id:
-            thread_id = normalize_thread_id(thread_id)
-            await self._navigator._navigate_to_page(
-                messaging_thread_url(thread_id, "/")
-            )
-        else:
-            await self._open_conversation_by_username(
-                linkedin_username or "", index=index
-            )
+        # Fork extension: structured message fields from the JSON the page
+        # loads itself (passive listener, no request of our own).
+        page = self._session.page
+        payloads: list[Any] = []
+        pending_reads: list[asyncio.Task[None]] = []
 
-        await self._session.check_rate_limit()
-        await self._wait_for_main_text(log_context="Conversation")
-        await self._session.dismiss_modal()
-        await self._scroll_main_scrollable_region(
-            position="top", attempts=3, pause_time=0.5
-        )
+        def _handle_response(resp: Any) -> None:
+            if not structure.is_messaging_payload_response(str(resp.url)):
+                return
+
+            async def _read() -> None:
+                try:
+                    body = await resp.body()
+                except Exception:
+                    return
+                payload = structure.decode_payload(body)
+                if payload is not None:
+                    payloads.append(payload)
+
+            pending_reads.append(asyncio.create_task(_read()))
+
+        page.on("response", _handle_response)
+        try:
+            if thread_id:
+                thread_id = normalize_thread_id(thread_id)
+                await self._navigator._navigate_to_page(
+                    messaging_thread_url(thread_id, "/")
+                )
+            else:
+                await self._open_conversation_by_username(
+                    linkedin_username or "", index=index
+                )
+
+            await self._session.check_rate_limit()
+            await self._wait_for_main_text(log_context="Conversation")
+            await self._session.dismiss_modal()
+            await self._scroll_main_scrollable_region(
+                position="top", attempts=3, pause_time=0.5
+            )
+        finally:
+            try:
+                page.remove_listener("response", _handle_response)
+            except Exception:
+                logger.debug("Failed to remove conversation listener", exc_info=True)
+            if pending_reads:
+                await asyncio.wait(pending_reads, timeout=3.0)
+                for task in pending_reads:
+                    if not task.done():
+                        task.cancel()
+                    elif not task.cancelled():
+                        task.exception()
+        opened = structure.thread_id_from_url(page.url) or thread_id
+        structured = structure.structured_conversation(payloads, opened)
 
         raw_result = await self._content._extract_root_content(["main"])
         raw = raw_result["text"]
@@ -984,12 +1023,19 @@ class ConversationReader:
             if cleaned
             else []
         )
-        return self._single_section_result(
+        result = self._single_section_result(
             self._session.page.url,
             "conversation",
             cleaned,
             references=references,
         )
+        result.update(structured)
+        result["structured_source"] = {
+            "responses": len(payloads),
+            "messages": len(structured["messages"]),
+            "types": structure.payload_types(payloads),
+        }
+        return result
 
     async def search_conversations(
         self, keywords: str, limit: int = 20

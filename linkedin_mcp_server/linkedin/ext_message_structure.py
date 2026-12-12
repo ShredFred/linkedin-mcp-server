@@ -1,0 +1,226 @@
+"""Fork extension: structured message fields from payloads the page fetched.
+
+get_conversation returns the thread as rendered text. A caller that has to
+prove *who* wrote a message and *when* cannot rely on that text: a day
+separator or a sender name inside a message body looks exactly like the real
+one. LinkedIn's messaging page loads the thread as JSON; this module reads
+those bodies passively (a response listener, no request of our own -- see
+docs/decisions/2026-09-16-rendered-page.md) and lifts four fields per message:
+
+- ``message_urn``: the message entity URN,
+- ``sender_profile_urn``: the sender's ``urn:li:fsd_profile:...``,
+- ``created_at``: ``deliveredAt`` (epoch ms) as ISO-8601 UTC,
+- ``text``: the message body text.
+
+A field that cannot be read unambiguously from the payload is ``None``.
+Nothing is ever reconstructed from rendered text. Messages whose conversation
+cannot be tied to the opened thread are dropped: the inbox sidebar loads the
+newest message of every other thread too.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from typing import Any, Iterable
+from urllib.parse import unquote, urlparse
+
+PROFILE_URN_RE = re.compile(r"urn:li:fsd_profile:([A-Za-z0-9_-]+)")
+_CONVERSATION_URN_RE = re.compile(r"urn:li:msg_conversation:\([^()]*\)")
+_MAX_BODY_BYTES = 8 * 1024 * 1024
+
+# Path markers of the messaging payloads the page loads itself.
+_PAYLOAD_MARKERS = (
+    "/voyager/api/voyagermessaginggraphql",
+    "/voyager/api/messaging",
+)
+
+
+def is_messaging_payload_response(url: str) -> bool:
+    """True for a messaging JSON response worth parsing (path match only)."""
+    try:
+        path = urlparse(url).path.lower()
+    except ValueError:
+        return False
+    return any(marker in path for marker in _PAYLOAD_MARKERS)
+
+
+def decode_payload(body: bytes | None) -> Any | None:
+    """JSON from a response body; None for empty, oversized or non-JSON."""
+    if not body or len(body) > _MAX_BODY_BYTES:
+        return None
+    try:
+        return json.loads(body.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+
+
+def _walk(node: Any) -> Iterable[dict[str, Any]]:
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            yield current
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
+def _profile_urns(value: Any) -> set[str]:
+    """Every fsd_profile URN found in a value (string or nested structure)."""
+    found: set[str] = set()
+    if isinstance(value, str):
+        found.update(
+            f"urn:li:fsd_profile:{m}" for m in PROFILE_URN_RE.findall(unquote(value))
+        )
+    elif isinstance(value, list):
+        for item in value:
+            found |= _profile_urns(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            found |= _profile_urns(item)
+    return found
+
+
+def _is_message(node: dict[str, Any]) -> bool:
+    kind = str(node.get("$type") or node.get("_type") or "")
+    urn = node.get("entityUrn")
+    if kind.endswith("messenger.Message"):
+        return True
+    return isinstance(urn, str) and urn.startswith("urn:li:msg_message:")
+
+
+def _iso_utc(epoch_ms: Any) -> str | None:
+    if isinstance(epoch_ms, bool) or not isinstance(epoch_ms, (int, float)):
+        return None
+    if epoch_ms <= 0:
+        return None
+    try:
+        moment = datetime.fromtimestamp(epoch_ms / 1000.0, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _sender_urn(node: dict[str, Any]) -> str | None:
+    """The sender's profile URN; None unless exactly one is present."""
+    for key in ("sender", "*sender", "actor", "*actor"):
+        if key in node:
+            urns = _profile_urns(node[key])
+            return urns.pop() if len(urns) == 1 else None
+    return None
+
+
+def _conversation_urn(node: dict[str, Any]) -> str | None:
+    for key in ("conversation", "*conversation", "backendConversationUrn"):
+        value = node.get(key)
+        if isinstance(value, dict):
+            value = value.get("entityUrn") or value.get("backendUrn")
+        if isinstance(value, str):
+            match = _CONVERSATION_URN_RE.search(unquote(value))
+            if match:
+                return match.group(0)
+    return None
+
+
+def _text(node: dict[str, Any]) -> str | None:
+    body = node.get("body")
+    if isinstance(body, dict) and isinstance(body.get("text"), str):
+        return body["text"]
+    if isinstance(body, str):
+        return body
+    return None
+
+
+def mailbox_profile_urn(conversation_urn: str | None) -> str | None:
+    """The mailbox owner named in a conversation URN (first fsd_profile)."""
+    if not conversation_urn:
+        return None
+    urns = PROFILE_URN_RE.findall(conversation_urn)
+    return f"urn:li:fsd_profile:{urns[0]}" if len(urns) == 1 else None
+
+
+def _participants(payloads: list[Any], conversation_urn: str) -> set[str] | None:
+    """Participant profile URNs of the conversation entity, if it is present."""
+    found: set[str] | None = None
+    for payload in payloads:
+        for node in _walk(payload):
+            if node.get("entityUrn") != conversation_urn:
+                continue
+            for key in ("conversationParticipants", "*conversationParticipants"):
+                if key in node:
+                    urns = _profile_urns(node[key])
+                    found = (found or set()) | urns
+    return found
+
+
+def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[str, Any]:
+    """Structured messages of one thread out of the captured payloads.
+
+    ``thread_id`` binds the result to the opened thread: a message whose
+    conversation URN does not contain it is dropped. Without a thread id
+    nothing is returned (no guess which thread the page shows).
+    """
+    by_urn: dict[str, dict[str, Any]] = {}
+    unbound: list[dict[str, Any]] = []
+    conversation: str | None = None
+    for payload in payloads:
+        for node in _walk(payload):
+            if not _is_message(node):
+                continue
+            conv = _conversation_urn(node)
+            if not thread_id or not conv or thread_id not in conv:
+                continue
+            conversation = conversation or conv
+            urn = node.get("entityUrn")
+            item = {
+                "message_urn": urn if isinstance(urn, str) else None,
+                "sender_profile_urn": _sender_urn(node),
+                "created_at": _iso_utc(node.get("deliveredAt")),
+                "text": _text(node),
+            }
+            if item["message_urn"]:
+                previous = by_urn.get(item["message_urn"])
+                if previous:
+                    # Two copies of one message must agree; a field they
+                    # disagree on is not determinable.
+                    for key, value in item.items():
+                        if previous.get(key) is None:
+                            previous[key] = value
+                        elif value is not None and previous[key] != value:
+                            previous[key] = None
+                else:
+                    by_urn[item["message_urn"]] = item
+            else:
+                unbound.append(item)
+    messages = list(by_urn.values()) + unbound
+    messages.sort(key=lambda m: (m["created_at"] is None, m["created_at"] or ""))
+    mailbox = mailbox_profile_urn(conversation)
+    participants = _participants(payloads, conversation) if conversation else None
+    partners = (
+        sorted(participants - {mailbox}) if participants is not None and mailbox else None
+    )
+    return {
+        "conversation_urn": conversation,
+        "mailbox_profile_urn": mailbox,
+        "participant_profile_urns": sorted(participants) if participants else None,
+        "partner_profile_urns": partners,
+        "messages": messages,
+    }
+
+
+def payload_types(payloads: list[Any]) -> list[str]:
+    """Entity type names seen in the payloads (diagnostics; no values)."""
+    kinds = {
+        str(node.get("$type"))
+        for payload in payloads
+        for node in _walk(payload)
+        if isinstance(node.get("$type"), str)
+    }
+    return sorted(kinds)[:40]
+
+
+def thread_id_from_url(url: str) -> str | None:
+    match = re.search(r"/messaging/thread/([^/?#]+)", url or "")
+    return unquote(match.group(1)) if match else None

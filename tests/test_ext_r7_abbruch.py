@@ -151,7 +151,12 @@ class _Ex:
 def test_cancel_before_browser_books_nothing(monkeypatch, name, kwargs, kind):
     _with_extractor(monkeypatch, asyncio.CancelledError())
     _cancelled(name, **kwargs)
-    assert _attempts(kind) == []
+    # Since 2026-12-12 send_message / connect_with_person seal the attempt as
+    # pre_click_aborted (attempt_id + phase); nothing else may be booked.
+    assert all(
+        r.get("phase") == "pre_click_aborted" and r.get("status") == "aborted_pre_click"
+        for r in _attempts(kind)
+    )
 
 
 # -- send_message / send_campaign_batch --------------------------------
