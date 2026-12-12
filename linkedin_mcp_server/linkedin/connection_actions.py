@@ -1198,6 +1198,21 @@ class ConnectionActions:
 
         await self._navigator._navigate_to_page(invite_url)
 
+        if expected_profile_urn is not None:
+            from linkedin_mcp_server.linkedin.ext_inmail import profile_urn_matches
+
+            # The dialog page is what the click acts on: it must name the
+            # same URN for the slug, or nothing is clicked.
+            if not await profile_urn_matches(
+                self._session.page, username, expected_profile_urn
+            ):
+                return _connection_result(
+                    url,
+                    "recipient_mismatch",
+                    "The invitation dialog does not name the expected profile "
+                    "URN; nothing was clicked.",
+                )
+
         submitted, note_sent, note_limit_message = await self._submit_invite_dialog(
             note
         )

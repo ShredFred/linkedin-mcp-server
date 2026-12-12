@@ -815,6 +815,16 @@ async def _read_back(
             logger.warning("read-back via %s failed", lookup, exc_info=True)
             return False
         ok = outreach.delivered_in_conversation(message, conversation)
+        if ok:
+            # The structured read-back must hold exactly the URN the send's
+            # own create answer named; a text match alone is not this send.
+            msgs = (
+                conversation.get("messages") if isinstance(conversation, dict) else None
+            )
+            ok = send_urn is not None and any(
+                isinstance(m, dict) and m.get("message_urn") == send_urn
+                for m in (msgs or [])
+            )
         if ok and lookup.get("thread_id") in guessed:
             ok = _thread_belongs_to(conversation, username, message)
         return ok
@@ -854,6 +864,9 @@ async def _read_back(
             "status": status,
             "thread": thread_id,
             "message_urn": message_urn,
+            # Marks a URN taken from the send's create answer and read back;
+            # older verified rows (read-back search) lack it.
+            "urn_source": "create_response" if verified else None,
         }
     )
     return {
@@ -1764,7 +1777,8 @@ def register_ext_tools(
         before any send: content_check_failed, campaign_required,
         invalid_recipients, pace_budget_spent, campaign_quota_reached.
 
-        Batch statuses: canary_verified (canary read back, call again to
+        Batch statuses: canary_unverified (an earlier canary may have left
+        unverified: check it, no resend), canary_verified (canary read back, call again to
         start), canary_failed (stopped; check the canary thread before a
         retry), batch_sent (all of this batch verified; call again while
         remaining is non-empty), done (nothing left), daily_cap_reached
@@ -1855,7 +1869,20 @@ def register_ext_tools(
 
         async def body(ex: Any) -> dict[str, Any]:
             if not plan["canary_verified"]:
-                # The canary may be retried after a failed read-back.
+                # A canary that may have left (any phase but pre-click) is not
+                # sent again: an unverified one needs a look, not a resend.
+                earlier = ledger.canary_attempts(sha, canary_key)
+                if any(
+                    outreach.attempt_phase(r.get("status"))
+                    != outreach.PHASE_PRE_CLICK_ABORTED
+                    for r in earlier
+                ):
+                    return {
+                        **plan,
+                        "status": "canary_unverified",
+                        "results": [],
+                        "next": "check the canary conversation; no resend",
+                    }
                 outcome = await _send_and_verify(
                     ex,
                     ledger,

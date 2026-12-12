@@ -261,7 +261,11 @@ class Ledger:
         except (OSError, ValueError):
             return None
         slug = data.get("slug") if isinstance(data, dict) else None
-        if not isinstance(slug, str) or not slug.strip() or slug.strip().lower() == "me":
+        if (
+            not isinstance(slug, str)
+            or not slug.strip()
+            or slug.strip().lower() == "me"
+        ):
             return None
         return recipient_key(slug)
 
@@ -353,6 +357,17 @@ class Ledger:
                 return row
         return None
 
+    def canary_attempts(self, sha: str, canary: str) -> list[dict[str, Any]]:
+        """Every attempt at the canary with this text (latest state each)."""
+        key = recipient_key(canary)
+        return [
+            row
+            for row in self.latest_by_attempt().values()
+            if row.get("kind") == "message"
+            and row.get("recipient") == key
+            and row.get("text_sha") == sha
+        ]
+
     def canary_verified(self, sha: str, canary: str) -> bool:
         key = recipient_key(canary)
         return any(
@@ -363,6 +378,7 @@ class Ledger:
             # Only a verified send carrying the URN from its own answer.
             and isinstance(row.get("message_urn"), str)
             and row["message_urn"].startswith("urn:li:msg_message:")
+            and row.get("urn_source") == "create_response"
             for row in self.latest_by_attempt().values()
         )
 

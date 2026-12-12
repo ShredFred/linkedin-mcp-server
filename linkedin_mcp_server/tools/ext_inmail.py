@@ -289,6 +289,7 @@ def register_ext_inmail_tools(
         inmail_urn: str | None = None
         if recipient_profile_urn is not None:
             inmail_urn = _profile_urn_or_none(recipient_profile_urn)
+
         async def _inmail_call(
             ctx: Context,
             ledger: outreach.Ledger,
@@ -325,7 +326,11 @@ def register_ext_inmail_tools(
                 return {"recipient": username, **refusal}
             previous = ledger.already_contacted("inmail", username, None)
             if previous and not allow_repeat:
-                return {"recipient": username, "status": "duplicate", "previous": previous}
+                return {
+                    "recipient": username,
+                    "status": "duplicate",
+                    "previous": previous,
+                }
             if confirm:
                 # Peek only: the browser step below may still end without sending
                 # (first_degree, open_profile, no credits), and that must not use
@@ -519,8 +524,16 @@ def register_ext_inmail_tools(
             tool="send_inmail",
             recipient=_recipient(ident0)[0] if ident0 else None,
             body=lambda: _inmail_call(
-                ctx, ledger, attempt, subject, body, linkedin_username,
-                profile_url, confirm, allow_repeat, allow_open_profile,
+                ctx,
+                ledger,
+                attempt,
+                subject,
+                body,
+                linkedin_username,
+                profile_url,
+                confirm,
+                allow_repeat,
+                allow_open_profile,
                 credits_before,
             ),
         )

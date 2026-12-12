@@ -147,6 +147,7 @@ class TestLedger:
                 "attempt": "c",
                 "status": "verified",
                 "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
+                "urn_source": "create_response",
             }
         )
         assert ledger.canary_verified(sha, "JohnSmith")
@@ -209,9 +210,14 @@ class TestLedger:
 
     def test_read_back(self):
         conv = {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
             "sections": {
                 "conversation": "Jane Doe\n10:02\nHallo John,\n\nhier der Link:\nhttps://x.y"
-            }
+            },
         }
         assert outreach.delivered_in_conversation(
             "Hallo John,\nhier der Link:\nhttps://x.y", conv

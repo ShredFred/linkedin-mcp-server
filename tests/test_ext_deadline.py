@@ -314,7 +314,15 @@ def test_batch_stops_before_a_pause_past_the_deadline(monkeypatch):
         }
 
     async def get_conversation(**lookup):
-        return {"sections": {"c": TEXT}, "references": {}}
+        return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
+            "sections": {"c": TEXT},
+            "references": {},
+        }
 
     async def no_sleep(_s):
         return None
@@ -331,6 +339,7 @@ def test_batch_stops_before_a_pause_past_the_deadline(monkeypatch):
             "text_sha": outreach.text_sha(TEXT),
             "status": "verified",
             "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
+            "urn_source": "create_response",
             "started_at": "2026-10-01T08:00:00+02:00",
         }
     )

@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import anyio
 
@@ -94,10 +94,15 @@ class SendResponseCapture:
         self._page = page
         self._message = message
         self._responses: list[Any] = []
+        # Requests started after arm(): an answer to a request that was
+        # already on its way before the click is not this send's answer.
+        self._started: list[Any] = []
         self._armed = False
 
     def arm(self) -> None:
+        """Arm immediately before the submit click."""
         try:
+            self._page.on("request", self._on_request)
             self._page.on("response", self._on_response)
             self._armed = True
         except Exception:
@@ -108,15 +113,21 @@ class SendResponseCapture:
             return
         self._armed = False
         try:
+            self._page.remove_listener("request", self._on_request)
             self._page.remove_listener("response", self._on_response)
         except Exception:
             logger.debug("send response capture could not be removed", exc_info=True)
+
+    def _on_request(self, request: Any) -> None:
+        self._started.append(request)
 
     def _on_response(self, response: Any) -> None:
         # Synchronous on purpose: the body is read in message_urn() inside the
         # call, never in a task detached from it.
         try:
             request = response.request
+            if not any(request is seen for seen in self._started):
+                return
             if not is_create_call(request.method, response.url):
                 return
             if not request_carries_text(request.post_data, self._message):
@@ -125,11 +136,27 @@ class SendResponseCapture:
             return
         self._responses.append(response)
 
-    async def message_urn(self, wait: float = 3.0) -> str | None:
-        """The one URN this send created, or None."""
+    async def message_urn(
+        self, *, bind: tuple[str | None, ...] = (), wait: float = 3.0
+    ) -> str | None:
+        """The one URN this send created, or None.
+
+        *bind*: identifiers of this send's target (recipient profile id,
+        confirmed thread id). The create request must name at least one of
+        them; a create call for another conversation is not this send.
+        """
+        marks = [b for b in bind if isinstance(b, str) and len(b) >= 8]
+        if not marks:
+            return None
         urns: set[str] = set()
         with anyio.move_on_after(wait) as scope:
             for response in list(self._responses):
+                try:
+                    body = unquote(str(response.request.post_data or ""))
+                except Exception:
+                    return None
+                if not any(m in body for m in marks):
+                    return None
                 try:
                     if not 200 <= int(response.status) < 300:
                         return None

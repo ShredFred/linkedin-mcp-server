@@ -350,7 +350,14 @@ class _Conv:
 
     async def get_conversation(self, **kw):
         self.calls += 1
-        return {"sections": {"conversation": ""}}
+        return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
+            "sections": {"conversation": ""},
+        }
 
 
 def test_follow_up_list_skips_undated_rows(monkeypatch):
@@ -551,7 +558,14 @@ class _Sender:
         }
 
     async def get_conversation(self, **kw):
-        return {"sections": {"conversation": "Hallo Dieter"}}
+        return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
+            "sections": {"conversation": "Hallo Dieter"},
+        }
 
 
 def test_parallel_message_sends_once(monkeypatch):
@@ -630,6 +644,11 @@ class _InboxGuess:
         if linkedin_username:
             raise RuntimeError("lookup by name failed")
         return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
             "sections": {
                 "conversation": "Profil von Ich anzeigen\nHallo Bernd, wie geht es?"
             },
@@ -1305,7 +1324,14 @@ def test_follow_up_list_reports_unclear_not_due(monkeypatch):
                 "Guten Tag Frau Anna,\nkurze Frage.\n"
                 "Profil von Anna Muster anzeigen\nAnna Muster 12:00\n\nJa gern\n"
             )
-            return {"sections": {"conversation": text}}
+            return {
+                "messages": [
+                    {
+                        "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    }
+                ],
+                "sections": {"conversation": text},
+            }
 
     import linkedin_mcp_server.tools.ext_stage2 as s2
 

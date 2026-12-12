@@ -118,7 +118,14 @@ class _ExBatch:
         }
 
     async def get_conversation(self, **lookup):
-        return {"sections": {"c": "Kampagnentext"}}
+        return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
+            "sections": {"c": "Kampagnentext"},
+        }
 
 
 def _verify_canary(sha):
@@ -130,6 +137,7 @@ def _verify_canary(sha):
             "text_sha": sha,
             "status": "verified",
             "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
+            "urn_source": "create_response",
             "started_at": "2026-10-01T08:00:00+02:00",
         }
     )

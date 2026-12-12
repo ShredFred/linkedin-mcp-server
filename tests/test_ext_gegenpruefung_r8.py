@@ -23,6 +23,7 @@ CREATE = (
     "?action=createMessage"
 )
 TEXT = "Guten Tag, eine erfundene Testnachricht."
+PARTNER = "urn:li:fsd_profile:ACoAAPartner01"
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +46,9 @@ class _Resp:
         self.url = url
         self.status = status
         self.request = _Req(
-            body if body is not None else {"message": {"body": {"text": TEXT}}}
+            body
+            if body is not None
+            else {"message": {"body": {"text": TEXT}}, "hostRecipientUrns": [PARTNER]}
         )
         self._payload = payload
 
@@ -57,29 +60,60 @@ class _Resp:
 
 class _Page:
     def __init__(self):
-        self.handlers = []
+        self.handlers = {"request": [], "response": []}
 
     def on(self, event, fn):
-        self.handlers.append(fn)
+        self.handlers[event].append(fn)
 
     def remove_listener(self, event, fn):
-        self.handlers.remove(fn)
+        self.handlers[event].remove(fn)
 
-    def fire(self, resp):
-        for fn in list(self.handlers):
+    def fire(self, resp, *, started=True):
+        if started:
+            for fn in list(self.handlers["request"]):
+                fn(resp.request)
+        for fn in list(self.handlers["response"]):
             fn(resp)
 
 
-async def _urn_after(*responses):
+async def _urn_after(*responses, bind=("ACoAAPartner01",), early=()):
     page = _Page()
     c = cap.SendResponseCapture(page, TEXT)
     c.arm()
+    for r in early:
+        # request started before arm(): its answer arrives afterwards
+        page.fire(r, started=False)
     for r in responses:
         page.fire(r)
-    urn = await c.message_urn(wait=1.0)
+    urn = await c.message_urn(bind=bind, wait=1.0)
     c.disarm()
-    assert page.handlers == []
+    assert page.handlers == {"request": [], "response": []}
     return urn
+
+
+async def test_capture_ignores_a_request_started_before_the_click():
+    early = _Resp({"value": {"entityUrn": OTHER}})
+    assert await _urn_after(early=[early]) is None
+    assert await _urn_after(_Resp({"value": {"entityUrn": URN}}), early=[early]) == URN
+
+
+async def test_capture_needs_the_target_in_the_request():
+    assert await _urn_after(_Resp({"value": {"entityUrn": URN}}), bind=()) is None
+    assert (
+        await _urn_after(
+            _Resp({"value": {"entityUrn": URN}}), bind=("ACoAAOther0001", "2-zzzzzzzz")
+        )
+        is None
+    )
+    # the confirmed thread id in the request binds it as well
+    other_body = {"message": {"body": {"text": TEXT}}, "conversationUrn": "2-abcdefgh"}
+    assert (
+        await _urn_after(
+            _Resp({"value": {"entityUrn": URN}}, body=other_body),
+            bind=("ACoAAPartner01", "2-abcdefgh"),
+        )
+        == URN
+    )
 
 
 async def test_capture_takes_the_create_answer_urn():
@@ -87,7 +121,9 @@ async def test_capture_takes_the_create_answer_urn():
 
 
 async def test_capture_ignores_a_call_for_another_text():
-    other = _Resp({"value": {"entityUrn": OTHER}}, body={"text": "anderer Text"})
+    other = _Resp(
+        {"value": {"entityUrn": OTHER}}, body={"text": "anderer Text", "r": PARTNER}
+    )
     assert await _urn_after(other, _Resp({"value": {"entityUrn": URN}})) == URN
 
 
@@ -141,16 +177,16 @@ class _Ex:
         return {"references": {"inbox": []}}
 
 
-def _conversation():
+def _conversation(urns=(OTHER,)):
     # The read-back shows the text, and even a structured own message with
     # another URN: neither may become the attempt's URN.
     return {
         "sections": {"conversation": f"Ich\n{TEXT}"},
-        "messages": [{"message_urn": OTHER, "text": TEXT}],
+        "messages": [{"message_urn": u, "text": TEXT} for u in urns],
     }
 
 
-async def _read_back(monkeypatch, sent):
+async def _read_back(monkeypatch, sent, urns=(OTHER,)):
     import linkedin_mcp_server.tools.ext as m
 
     async def no_sleep(_s):
@@ -161,7 +197,7 @@ async def _read_back(monkeypatch, sent):
     ledger = outreach.Ledger.default()
     ledger.append({"attempt": "att-00000001", "kind": "message", "status": "sent"})
     out = await m._read_back(
-        _Ex(_conversation()), ledger, "att-00000001", "anna", TEXT, sent
+        _Ex(_conversation(urns)), ledger, "att-00000001", "anna", TEXT, sent
     )
     return out, ledger.latest_by_attempt()["att-00000001"]
 
@@ -173,12 +209,23 @@ async def test_read_back_without_send_urn_is_unverified(monkeypatch):
     assert outreach.attempt_phase(row["status"]) == outreach.PHASE_CLICKED
 
 
-async def test_read_back_keeps_the_send_urn_not_a_read_one(monkeypatch):
+async def test_read_back_needs_the_send_urn_in_the_thread(monkeypatch):
+    # text matches, but the thread holds only another URN: not verified
     out, row = await _read_back(
         monkeypatch, {"sent": True, "thread_id": "2-abc", "message_urn": URN}
     )
+    assert out["verified"] is False and row["status"] == "unverified"
+
+
+async def test_read_back_keeps_the_send_urn_not_a_read_one(monkeypatch):
+    out, row = await _read_back(
+        monkeypatch,
+        {"sent": True, "thread_id": "2-abc", "message_urn": URN},
+        urns=(OTHER, URN),
+    )
     assert out["verified"] is True and out["message_urn"] == URN
     assert row["status"] == "verified" and row["message_urn"] == URN
+    assert row["urn_source"] == "create_response"
 
 
 async def test_read_back_rejects_a_malformed_send_urn(monkeypatch):
@@ -198,8 +245,36 @@ def test_canary_needs_the_urn():
     base = {"kind": "message", "recipient": key, "text_sha": sha, "status": "verified"}
     ledger.append({**base, "attempt": "att-00000002"})
     assert not ledger.canary_verified(sha, "anna")
+    # an older verified row with a read-back URN (before e0b1c33e) is no canary
     ledger.append({**base, "attempt": "att-00000003", "message_urn": URN})
+    assert not ledger.canary_verified(sha, "anna")
+    ledger.append(
+        {
+            **base,
+            "attempt": "att-00000004",
+            "message_urn": URN,
+            "urn_source": "create_response",
+        }
+    )
     assert ledger.canary_verified(sha, "anna")
+
+
+def test_owner_conflict_is_reported():
+    from linkedin_mcp_server.linkedin import ext_message_structure as st
+
+    def msg(owner):
+        conv = f"urn:li:msg_conversation:(urn:li:fsd_profile:{owner},2-abc)"
+        return {
+            "$type": "com.linkedin.messenger.Message",
+            "entityUrn": f"urn:li:msg_message:(urn:li:fsd_profile:{owner},2-x)",
+            "conversation": {"entityUrn": conv},
+            "*conversation": conv,
+        }
+
+    out = st.structured_conversation(
+        [{"included": [msg("ACoAAOwn000001"), msg("ACoAAForeign01")]}], "2-abc"
+    )
+    assert out.get("owner_conflict") is True and out["mailbox_profile_urn"] is None
 
 
 # -- (4) invitation and InMail: URN before the click ---------------------------
@@ -286,6 +361,7 @@ async def test_inmail_lead_link_with_other_urn_is_mismatch():
     reader = object.__new__(Reader)
     reader._page = _UrnPage(["ACoAAPartner01"])
     want = "urn:li:fsd_profile:ACoAAPartner01"
+    view_link = {"sales_url": "https://www.linkedin.com/sales/lead/ACwAAView01,NAME"}
     other_link = {
         "sales_url": "https://www.linkedin.com/sales/people/ACoAAOther0001,name"
     }
@@ -293,6 +369,7 @@ async def test_inmail_lead_link_with_other_urn_is_mismatch():
         "sales_url": "https://www.linkedin.com/sales/people/ACoAAPartner01,name"
     }
     assert not await reader.target_urn_matches("erika-muster", other_link, want)
+    assert not await reader.target_urn_matches("erika-muster", view_link, want)
     assert await reader.target_urn_matches("erika-muster", own_link, want)
     reader._page = _UrnPage(["ACoAAOther0001"])
     assert not await reader.target_urn_matches("erika-muster", own_link, want)

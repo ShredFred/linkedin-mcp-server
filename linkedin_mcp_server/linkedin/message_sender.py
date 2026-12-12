@@ -2343,8 +2343,8 @@ class MessageSender:
                 budget = anyio.CancelScope(deadline=budget_deadline)
                 # Fork extension: LinkedIn's own answer to the create call
                 # names the message this send created (ext_send_capture).
+                # Armed right before the click (below), released in finally.
                 send_capture = SendResponseCapture(self._page, message)
-                send_capture.arm()
                 try:
                     with budget:
                         try:
@@ -2353,6 +2353,7 @@ class MessageSender:
                             # round trip is ambiguous.
                             may_have_submitted = True
                             self.submit_dispatched = True
+                            send_capture.arm()
                             submission = await self._submit_verified_message(
                                 message,
                                 target=target,
@@ -2411,7 +2412,9 @@ class MessageSender:
                             sent=True,
                             retry_safe=False,
                             thread_id=confirmed.thread_id,
-                            message_urn=await send_capture.message_urn(),
+                            message_urn=await send_capture.message_urn(
+                                bind=(target.profile_urn, confirmed.thread_id)
+                            ),
                         )
 
                     # Reached only when the budget ran out.

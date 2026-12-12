@@ -121,6 +121,11 @@ class _Extractor:
 
 def _conv(text: str, slug: str = "max-muster") -> dict:
     return {
+        "messages": [
+            {
+                "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+            }
+        ],
         "sections": {"conversation": text},
         "references": {
             "conversation": [{"url": f"https://www.linkedin.com/in/{slug}/"}]

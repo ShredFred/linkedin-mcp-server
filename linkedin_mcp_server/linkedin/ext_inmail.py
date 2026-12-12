@@ -710,7 +710,9 @@ class ExtInmail(ExtActions):
         found = re.search(
             r"/sales/people/(ACoA[A-Za-z0-9_-]+)", str(target.get("sales_url") or "")
         )
-        if found and found.group(1) != want:
+        # The composer is reached through the lead link: only a link addressed
+        # by exactly this URN binds the send to it (a view link carries none).
+        if not found or found.group(1) != want:
             return False
         return await profile_urn_matches(self._page, username, want)
 

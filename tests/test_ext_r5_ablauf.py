@@ -108,7 +108,14 @@ class FakeLinkedIn:
         text = "Profil von Jane Doe anzeigen\n" + self.threads.get(user, "")
         if user in self.replies:
             text += f"\nProfil von {user.title()} anzeigen\n{self.replies[user]}\n"
-        return {"sections": {"conversation": text}}
+        return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
+            "sections": {"conversation": text},
+        }
 
 
 def _call(name, args, fake, monkeypatch):

@@ -247,7 +247,15 @@ def test_campaign_batch_cancel_keeps_earlier_rows(monkeypatch):
         }
 
     async def get_conversation(**lookup):
-        return {"sections": {"c": message_block()}, "references": {}}
+        return {
+            "messages": [
+                {
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                }
+            ],
+            "sections": {"c": message_block()},
+            "references": {},
+        }
 
     def message_block():
         return TEXT
@@ -265,6 +273,7 @@ def test_campaign_batch_cancel_keeps_earlier_rows(monkeypatch):
             "text_sha": outreach.text_sha(TEXT),
             "status": "verified",
             "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-C)",
+            "urn_source": "create_response",
             "started_at": "2026-10-01T08:00:00+02:00",
         }
     )

@@ -176,14 +176,21 @@ def _participants(payloads: list[Any], conversation_urn: str) -> set[str] | None
     return found
 
 
-def _undetermined(conversation: str | None) -> dict[str, Any]:
-    return {
+def _undetermined(
+    conversation: str | None, *, owner_conflict: bool = False
+) -> dict[str, Any]:
+    result: dict[str, Any] = {
         "conversation_urn": None,
         "mailbox_profile_urn": None,
         "participant_profile_urns": None,
         "partner_profile_urns": None,
         "messages": [],
     }
+    if owner_conflict:
+        # The same thread id under two mailbox owners: a contradiction the
+        # caller must see, not a field that merely could not be read.
+        result["owner_conflict"] = True
+    return result
 
 
 def sent_message_urn(
@@ -216,7 +223,9 @@ def sent_message_urn(
     return hits[0] if len(hits) == 1 else None
 
 
-def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[str, Any]:
+def structured_conversation(
+    payloads: list[Any], thread_id: str | None
+) -> dict[str, Any]:
     """Structured messages of one thread out of the captured payloads.
 
     ``thread_id`` binds the result to the opened thread: a message whose
@@ -239,7 +248,7 @@ def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[
                 continue
             if conversation is not None and unquote(conv) != unquote(conversation):
                 # Same thread id under another owner: not one conversation.
-                return _undetermined(conversation)
+                return _undetermined(conversation, owner_conflict=True)
             conversation = conversation or conv
             urn = node.get("entityUrn")
             item = {
@@ -271,7 +280,9 @@ def structured_conversation(payloads: list[Any], thread_id: str | None) -> dict[
     mailbox = mailbox_profile_urn(conversation)
     participants = _participants(payloads, conversation) if conversation else None
     partners = (
-        sorted(participants - {mailbox}) if participants is not None and mailbox else None
+        sorted(participants - {mailbox})
+        if participants is not None and mailbox
+        else None
     )
     return {
         "conversation_urn": conversation,
