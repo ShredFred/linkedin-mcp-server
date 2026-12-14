@@ -408,9 +408,7 @@ class Collector:
             if not isinstance(spec, dict):
                 continue
             name = str(spec.get("name") or f"radar{i + 1}")
-            got = await self._part(
-                f"radar_group:{name}", self._radar_group(spec, name)
-            )
+            got = await self._part(f"radar_group:{name}", self._radar_group(spec, name))
             if got is None:
                 got = {"enabled": True, "failed": True, "posts": []}
             got["name"] = name
@@ -430,16 +428,26 @@ class Collector:
             "people_read": 0,
         }
         targets = [
-            ("company", slug, company_posts_url(slug),
-             int(spec.get("max_posts_per_company", 5)))
+            (
+                "company",
+                slug,
+                company_posts_url(slug),
+                int(spec.get("max_posts_per_company", 5)),
+            )
             for slug in spec.get("companies") or []
         ] + [
-            ("person", slug, person_posts_url(slug),
-             int(spec.get("max_posts_per_person", 3)))
+            (
+                "person",
+                slug,
+                person_posts_url(slug),
+                int(spec.get("max_posts_per_person", 3)),
+            )
             for slug in spec.get("people") or []
         ]
         for kind, slug, url, max_posts in targets:
-            items = await self._part(f"{prefix}_{kind}:{slug}", self._urns(url, max_posts))
+            items = await self._part(
+                f"{prefix}_{kind}:{slug}", self._urns(url, max_posts)
+            )
             if items is None:
                 continue
             out["companies_read" if kind == "company" else "people_read"] += 1
@@ -447,7 +455,11 @@ class Collector:
                 if hashtags and not has_hashtag(item["text"], hashtags):
                     continue
                 aid = activity_id(item["urn"])
-                source = f"{prefix}:{slug}" if kind == "company" else f"{prefix}:person:{slug}"
+                source = (
+                    f"{prefix}:{slug}"
+                    if kind == "company"
+                    else f"{prefix}:person:{slug}"
+                )
                 entry = await self._part(
                     f"{prefix}_post:{aid}",
                     self._engagers(aid, reactors=False, source=source),

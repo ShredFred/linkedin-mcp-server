@@ -43,7 +43,10 @@ async def test_create_for_another_target_with_same_text_blocks():
     # same text, other conversation: the window holds a second create answer
     other = _Resp(
         {"value": {"entityUrn": OTHER}},
-        body={"message": {"body": {"text": TEXT}}, "hostRecipientUrns": ["urn:li:fsd_profile:ACoAAOther0001"]},
+        body={
+            "message": {"body": {"text": TEXT}},
+            "hostRecipientUrns": ["urn:li:fsd_profile:ACoAAOther0001"],
+        },
     )
     assert await _urn_after(other, _Resp({"value": {"entityUrn": URN}})) is None
 
@@ -138,12 +141,18 @@ async def test_second_canary_call_books_and_sends_nothing():
     sha = outreach.text_sha(TEXT)
     # the parallel call booked first (attempted, under the lock)
     ledger.append(
-        {"attempt": "att-0000000a", "kind": "message", "status": "attempted",
-         "recipient": outreach.recipient_key("canary-test"), "text_sha": sha}
+        {
+            "attempt": "att-0000000a",
+            "kind": "message",
+            "status": "attempted",
+            "recipient": outreach.recipient_key("canary-test"),
+            "text_sha": sha,
+        }
     )
     ex = _Sender()
-    out = await m._send_and_verify(ex, ledger, "canary-test", TEXT, campaign="c",
-                                   canary_once=True)
+    out = await m._send_and_verify(
+        ex, ledger, "canary-test", TEXT, campaign="c", canary_once=True
+    )
     assert out["status"] == "duplicate"
     assert ex.calls == 0
 
@@ -154,13 +163,19 @@ async def test_canary_aborted_before_click_may_be_retried():
     ledger = outreach.Ledger.default()
     sha = outreach.text_sha(TEXT)
     ledger.append(
-        {"attempt": "att-0000000b", "kind": "message", "status": "not_sent",
-         "recipient": outreach.recipient_key("canary-test"), "text_sha": sha}
+        {
+            "attempt": "att-0000000b",
+            "kind": "message",
+            "status": "not_sent",
+            "recipient": outreach.recipient_key("canary-test"),
+            "text_sha": sha,
+        }
     )
     ex = _Sender()
     with pytest.raises(RuntimeError):
-        await m._send_and_verify(ex, ledger, "canary-test", TEXT, campaign="c",
-                                 canary_once=True)
+        await m._send_and_verify(
+            ex, ledger, "canary-test", TEXT, campaign="c", canary_once=True
+        )
     assert ex.calls == 1
 
 

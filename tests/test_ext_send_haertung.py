@@ -70,6 +70,10 @@ class _ExRaise:
     def __init__(self, exc):
         self.exc = exc
         self.calls = []
+        self.message_submit_dispatched = isinstance(exc, asyncio.CancelledError)
+
+    async def get_conversation(self, **lookup):
+        return {"status": "no_conversation"}
 
     async def send_message(self, username, message, *, confirm_send):
         self.calls.append(username)
@@ -108,9 +112,11 @@ class _ExBatch:
         self.sent = []
 
     async def send_message(self, username, message, *, confirm_send):
+        self.message_submit_dispatched = False
         if username == self.failing:
             raise RuntimeError("page timeout")
         self.sent.append(username)
+        self.message_submit_dispatched = True
         return {
             "sent": True,
             "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
@@ -118,10 +124,16 @@ class _ExBatch:
         }
 
     async def get_conversation(self, **lookup):
+        if (
+            lookup.get("linkedin_username") not in self.sent
+            and "linkedin_username" in lookup
+        ):
+            return {"status": "no_conversation"}
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)", "text": "Kampagnentext"
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+                    "text": "Kampagnentext",
                 }
             ],
             "sections": {"c": "Kampagnentext"},

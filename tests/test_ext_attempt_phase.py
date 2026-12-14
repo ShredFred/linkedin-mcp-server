@@ -91,7 +91,12 @@ class _SendEx:
                 "retry_safe": True,
             }
         self.message_submit_dispatched = True
-        return {"status": "sent", "sent": True, "retry_safe": False, "thread_id": "2-abc"}
+        return {
+            "status": "sent",
+            "sent": True,
+            "retry_safe": False,
+            "thread_id": "2-abc",
+        }
 
     async def get_conversation(self, **lookup):
         return {"sections": {"conversation": TEXT}, "references": {}}
@@ -242,7 +247,9 @@ def test_exception_before_booking_seals_attempt(monkeypatch):
 
 def test_inmail_refusal_carries_attempt():
     fn = _tools()["send_inmail"]
-    res = asyncio.run(fn(subject="", body=TEXT, ctx=None, linkedin_username="erika-beispiel"))
+    res = asyncio.run(
+        fn(subject="", body=TEXT, ctx=None, linkedin_username="erika-beispiel")
+    )
     assert res["phase"] == "pre_click_aborted" and res["attempt_id"]
     assert _rows()[0]["kind"] == "inmail"
 
@@ -257,7 +264,12 @@ def test_unparseable_recipient_row_has_no_send_kind():
 def test_dry_run_books_nothing():
     fn = _tools()["send_message"]
     res = asyncio.run(
-        fn(ctx=None, linkedin_username="erika-beispiel", message=TEXT, confirm_send=False)
+        fn(
+            ctx=None,
+            linkedin_username="erika-beispiel",
+            message=TEXT,
+            confirm_send=False,
+        )
     )
     assert res["status"] == "dry_run" and res["attempt_id"] and _rows() == []
 
@@ -276,7 +288,11 @@ def test_seal_unbooked_never_overwrites_a_booked_attempt(tmp_path):
     )
     state = ledger.seal_unbooked(
         "att-booked-0001",
-        {"attempt": "att-booked-0001", "kind": "message", "status": "aborted_pre_click"},
+        {
+            "attempt": "att-booked-0001",
+            "kind": "message",
+            "status": "aborted_pre_click",
+        },
     )
     assert state["status"] == "attempted"
     rows = (tmp_path / "l.jsonl").read_text(encoding="utf-8").splitlines()

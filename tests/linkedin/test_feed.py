@@ -1040,7 +1040,9 @@ class TestFeedToolDeadline:
 
         reads: list[asyncio.Task[None]] = []
 
-        async def extract_feed(num_posts: int = 1, scroll_gate=None) -> ExtractedSection:
+        async def extract_feed(
+            num_posts: int = 1, scroll_gate=None
+        ) -> ExtractedSection:
             started = asyncio.Event()
 
             async def read() -> None:

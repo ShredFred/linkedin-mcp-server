@@ -323,7 +323,7 @@ class TestProfileMessageTargetDom:
         await _set_composer_content(
             dom_page,
             self._card_with_rail(
-                '<h1>Test User</h1>'
+                "<h1>Test User</h1>"
                 '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
             ),
         )
@@ -338,7 +338,7 @@ class TestProfileMessageTargetDom:
         await _set_composer_content(
             dom_page,
             self._card_with_rail(
-                '<h1>Test User</h1>'
+                "<h1>Test User</h1>"
                 '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
                 '<a href="/messaging/compose/?recipient=ACoAAC">Nachricht</a>'
             ),
@@ -371,7 +371,7 @@ class TestProfileMessageTargetDom:
         await _set_composer_content(
             dom_page,
             self._flat_rails(
-                '<h1>Test User</h1>'
+                "<h1>Test User</h1>"
                 '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
             ),
         )
@@ -395,7 +395,7 @@ class TestProfileMessageTargetDom:
         await _set_composer_content(
             dom_page,
             self._card_with_rail(
-                '<h1>Test User</h1>'
+                "<h1>Test User</h1>"
                 '<a href="/messaging/compose/?recipient=ACoAAB">Nachricht</a>'
                 '<div class="sticky"><a href="/messaging/compose/?profileUrn='
                 'urn:li:fsd_profile:ACoAAB">Nachricht</a></div>'

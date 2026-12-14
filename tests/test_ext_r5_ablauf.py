@@ -111,7 +111,8 @@ class FakeLinkedIn:
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)", "text": self.threads.get(user, "")
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+                    "text": self.threads.get(user, ""),
                 }
             ],
             "sections": {"conversation": text},
