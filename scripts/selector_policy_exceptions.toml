@@ -75,3 +75,52 @@ symbol = "_MESSAGE_COMPOSER_INSPECT_JS"
 text = ".msg-form__send-toggle"
 count = 1
 reason = "enterToSend uses the send-toggle class only when the verified composer has no Send button (#1107)."
+
+[[exception]]
+file = "linkedin_mcp_server/ext_daily.py"
+symbol = "_URNS_JS"
+text = ".update-components-text"
+count = 1
+reason = "Reads bounded post text within an activity URN; whole-card innerText includes the author headline and decorative labels."
+
+[[exception]]
+file = "linkedin_mcp_server/ext_daily.py"
+symbol = "_URNS_JS"
+text = ".update-components-actor__name"
+count = 1
+reason = "Reads the displayed author name within an already identified activity card; generic card text does not separate author and headline."
+
+[[exception]]
+file = "linkedin_mcp_server/ext_daily.py"
+symbol = "_URNS_JS"
+text = ".update-components-actor__title"
+count = 1
+reason = "Reads author name in the alternate existing card markup; generic card text does not identify the author."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_engagement.py"
+symbol = "_REACTION_COUNT_JS"
+text = "[aria-label*=\"React\"]"
+count = 1
+reason = "Reads the existing English reaction count button's text inside a post; aria-label presence alone also selects unrelated action controls."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_engagement.py"
+symbol = "_REACTION_COUNT_JS"
+text = "[aria-label^=\"Status des Reaktionsbuttons\"]"
+count = 1
+reason = "Reads the German reaction count inside a post; missing label returns no count and this probe does not click."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_events.py"
+symbol = "_FOLLOWERS_JS"
+text = ".org-view-page-followers-modal__follower-list-item"
+count = 1
+reason = "Reads an existing dialog row with a profile link when the wrapper is not a list item; profile link required and duplicates discarded."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_company_actions.py"
+symbol = "_IDENTITY_JS"
+text = ".artdeco-entity-lockup__title"
+count = 1
+reason = "Reads the checked identity's name within a scoped actor radio row; generic row text can also include job titles and is not accepted as identity."
