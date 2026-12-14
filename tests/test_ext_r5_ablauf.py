@@ -61,7 +61,8 @@ class FakeLinkedIn:
     """Records every send; behaviour per recipient, consumed one call at a time.
 
     ``plan[user]`` is a list of outcomes for successive send attempts:
-    ``ok``, ``raise`` (before the click), ``notsent`` (retry_safe),
+    ``ok``, ``raise`` (no dispatch evidence), ``preclick`` (known not sent),
+    ``notsent`` (missing composer, retry_safe),
     ``unconfirmed`` (may have left), ``readfail`` (sent, read-back fails).
     """
 
@@ -82,7 +83,9 @@ class FakeLinkedIn:
     async def send_message(self, username, message, *, confirm_send):
         step = self._next(username)
         if step == "raise":
-            raise RuntimeError("profile page did not load")
+            raise RuntimeError("send interrupted without dispatch evidence")
+        if step == "preclick":
+            return {"sent": False, "retry_safe": True, "status": "profile_not_loaded"}
         if step == "notsent":
             return {"sent": False, "retry_safe": True, "status": "composer_missing"}
         self.delivered[username] += 1
@@ -181,7 +184,7 @@ def test_campaign_day_with_partial_failures_and_restarts(monkeypatch):
     people = [f"person-{i}" for i in range(9)]
     fake = FakeLinkedIn(
         {
-            "person-1": ["raise", "ok"],  # page did not load, later fine
+            "person-1": ["preclick", "ok"],  # known pre-click result, later fine
             "person-3": ["notsent", "ok"],  # composer missing, later fine
             "person-5": ["unconfirmed"],  # may have left: never again
             "person-7": ["readfail"],  # left, read-back fails: never again
@@ -206,6 +209,23 @@ def test_restarting_a_finished_batch_sends_nothing(monkeypatch):
         out = _batch(fake, monkeypatch, ["Anna", "https://www.linkedin.com/in/bert/"])
         assert out["status"] == "done"
     assert dict(fake.delivered) == before
+
+
+def test_opaque_send_failure_is_not_retried_after_restart(monkeypatch):
+    fake = FakeLinkedIn({"anna": ["raise", "ok"]})
+    _run_until_settled(fake, monkeypatch, ["anna"])
+    restarted = FakeLinkedIn()
+    result = _batch(restarted, monkeypatch, ["anna"])
+    assert result["status"] == "done"
+    assert "anna" in result["already_sent"]
+    assert fake.delivered["anna"] == restarted.delivered["anna"] == 0
+    rows = [
+        row
+        for row in outreach.Ledger.default().latest_by_attempt().values()
+        if row.get("recipient") == "anna"
+    ]
+    assert [row["status"] for row in rows] == ["unknown"]
+    assert _non_canary_counted_today() == 1
 
 
 def test_crash_mid_send_leaves_attempted_and_blocks_the_retry(monkeypatch):
