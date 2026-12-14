@@ -397,10 +397,6 @@ _SENT_OPTION: tuple[Any, ...] = (
         '[role="menuitem"], [role="option"], [role="menuitemradio"]',
         r"^\s*(Gesendet|Gesendete Nachrichten|Sent|Sent messages)\s*$",
     ),
-    (
-        ".artdeco-dropdown__content li, .artdeco-dropdown__content button",
-        r"^\s*(Gesendet|Gesendete Nachrichten|Sent|Sent messages)\s*$",
-    ),
 )
 
 

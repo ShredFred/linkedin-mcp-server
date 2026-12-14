@@ -198,7 +198,16 @@ class _Loc:
         css, pattern = self.key
         if "aria-haspopup" in css or css == "button":
             return bool(re.search(pattern, self.page.label))
+        if self.page.unowned_menu_only:
+            return ".artdeco-dropdown__content" in css
         return self.page.menu_open and bool(re.search(pattern, "Gesendet"))
+
+    async def get_attribute(self, name):
+        assert name == "aria-controls"
+        return None
+
+    async def evaluate(self, _js):
+        return ""
 
     async def inner_text(self):
         return self.page.label
@@ -231,6 +240,7 @@ class _Page:
         self.after_option = after_option
         self.batches = list(batches)
         self.menu_open = False
+        self.unowned_menu_only = False
         self.clicks = []
         self.typed = []
         self.keyboard = _Kbd()
@@ -246,6 +256,8 @@ class _Page:
         self.evals.append(js)
         if "innerText : ''" in js:
             return self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+        if js is mod._MENU_LABELS_JS:
+            return ["Gesendet"] if self.unowned_menu_only else []
         if js is mod._SENT_ITEMS_JS:
             return self.batches.pop(0) if len(self.batches) > 1 else self.batches[0]
         return True
@@ -304,6 +316,16 @@ class TestSentView:
         assert out["complete"] is True and out["boundary"] == "end_of_list"
         assert page.typed == []
         assert len(page.clicks) == 2  # filter trigger, then the "Gesendet" option
+
+    def test_unowned_menu_without_roles_stops_without_clicking_sent(self):
+        page = _Page(batches=[INBOX_ROWS, ROWS])
+        page.unowned_menu_only = True
+        out = asyncio.run(_reader(page).sent_inmails(limit=5))
+        assert out["status"] == "sent_option_not_found" and out["items"] == []
+        assert out["offered"] == ["Gesendet"]
+        assert len(page.clicks) == 1
+        assert page.keyboard.pressed == ["Escape"]
+        assert page.typed == []
 
     def test_limit_boundary(self):
         page = _Page(batches=[INBOX_ROWS, ROWS])
