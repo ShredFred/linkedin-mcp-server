@@ -7,29 +7,34 @@ to handle.
 """
 
 import logging
+from enum import StrEnum
 from typing import NoReturn
 
 from fastmcp.exceptions import ToolError
 
+from linkedin_mcp_server.core.exceptions import (
+    AccountRestrictedError,
+    AuthenticationError,
+    ElementNotFoundError,
+    InvalidReferenceError,
+    LinkedInOperationError,
+    NetworkError,
+    OffLinkedInLandingError,
+    OffSiteNavigationError,
+    PageReadError,
+    ProfileNotFoundError,
+    ProxyConnectionError,
+    RateLimitError,
+)
 from linkedin_mcp_server.core.proxy_errors import (
     redact_proxy_credentials,
     redacted_copy,
 )
-from linkedin_mcp_server.core.exceptions import (
-    AccountRestrictedError,
-    InvalidReferenceError,
-    AuthenticationError,
-    ElementNotFoundError,
-    LinkedInOperationError,
-    NetworkError,
-    OffLinkedInLandingError,
-    PageReadError,
-    ProfileNotFoundError,
-    ProxyConnectionError,
-    OffSiteNavigationError,
-    RateLimitError,
+from linkedin_mcp_server.core.throttle import throttle_evidence
+from linkedin_mcp_server.error_diagnostics import (
+    build_issue_diagnostics,
+    format_tool_error_with_diagnostics,
 )
-
 from linkedin_mcp_server.exceptions import (
     AuthenticationBootstrapFailedError,
     AuthenticationInProgressError,
@@ -40,21 +45,39 @@ from linkedin_mcp_server.exceptions import (
     BrowserSetupFailedError,
     BrowserSetupInProgressError,
     CredentialsNotFoundError,
-    OwnerStandingDownError,
     DockerHostLoginRequiredError,
-    LinuxBrowserDependencyError,
     LinkedInMCPError,
+    LinuxBrowserDependencyError,
     OwnerCannotAuthenticateError,
+    OwnerStandingDownError,
     SessionExpiredError,
 )
-from linkedin_mcp_server.core.throttle import throttle_evidence
 from linkedin_mcp_server.session_state import PeerSessionInPlaceError
-from linkedin_mcp_server.error_diagnostics import (
-    build_issue_diagnostics,
-    format_tool_error_with_diagnostics,
-)
 
 logger = logging.getLogger(__name__)
+
+
+class ErrorCode(StrEnum):
+    """Stable classifications for error details surfaced to tool callers."""
+
+    RATE_LIMITED = "rate_limited"
+    NOT_FOUND = "not_found"
+    INTERNAL = "internal"
+
+
+class CodedToolError(ToolError):
+    """An error that preserves its classification as evidence is appended."""
+
+    def __init__(
+        self,
+        message: str,
+        code: ErrorCode = ErrorCode.INTERNAL,
+        *,
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retry_after = retry_after
 
 
 def _raise_tool_error_with_diagnostics(
@@ -175,6 +198,10 @@ def _shape_tool_error(exception: Exception, context: str = "") -> NoReturn:
         if safe is exception:
             raise exception
         logger.warning("Redacted an already-shaped tool error%s", ctx)
+        if isinstance(exception, CodedToolError):
+            raise CodedToolError(
+                str(safe), exception.code, retry_after=exception.retry_after
+            ) from None
         raise safe from None
 
     if isinstance(exception, CredentialsNotFoundError):
@@ -282,8 +309,10 @@ def _shape_tool_error(exception: Exception, context: str = "") -> NoReturn:
     elif isinstance(exception, RateLimitError):
         wait_time = getattr(exception, "suggested_wait_time", 300)
         logger.warning("Rate limit%s: %s (wait=%ds)", ctx, exception, wait_time)
-        raise ToolError(
-            f"Rate limit detected. Wait {wait_time} seconds before trying again."
+        raise CodedToolError(
+            f"Rate limit detected. Wait {wait_time} seconds before trying again.",
+            ErrorCode.RATE_LIMITED,
+            retry_after=wait_time,
         ) from exception
 
     elif isinstance(exception, OffSiteNavigationError):
@@ -295,8 +324,8 @@ def _shape_tool_error(exception: Exception, context: str = "") -> NoReturn:
 
     elif isinstance(exception, ProfileNotFoundError):
         logger.warning("Profile not found%s: %s", ctx, exception)
-        raise ToolError(
-            "Profile not found. Check the profile URL is correct."
+        raise CodedToolError(
+            "Profile not found. Check the profile URL is correct.", ErrorCode.NOT_FOUND
         ) from exception
 
     elif isinstance(exception, ElementNotFoundError):

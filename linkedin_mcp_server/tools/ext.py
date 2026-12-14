@@ -516,7 +516,11 @@ async def _pre_click_snapshot(
     if isinstance(conv, dict) and conv.get("status") == "no_conversation":
         urns: list[str] = []
     else:
-        if not isinstance(conv, dict) or conv.get("error") or conv.get("owner_conflict"):
+        if (
+            not isinstance(conv, dict)
+            or conv.get("error")
+            or conv.get("owner_conflict")
+        ):
             raise _SnapshotFailed("unreadable")
         msgs = conv.get("messages")
         if not isinstance(msgs, list) or not conv.get("conversation_urn"):
@@ -571,9 +575,16 @@ async def _send_and_verify(
                 "retry_safe": True,
             }
         result = await _send_and_verify(
-            extractor, ledger, username, message, campaign=campaign,
-            allow_repeat=allow_repeat, canary_once=canary_once,
-            quota_check=quota_check, attempt=attempt, profile_urn=profile_urn,
+            extractor,
+            ledger,
+            username,
+            message,
+            campaign=campaign,
+            allow_repeat=allow_repeat,
+            canary_once=canary_once,
+            quota_check=quota_check,
+            attempt=attempt,
+            profile_urn=profile_urn,
             pre=pre,
         )
         return {
@@ -648,18 +659,16 @@ async def _send_and_verify(
             budget=budget,
         )
     except Exception as exc:
-        # message_sender's contract: once the submit may have been dispatched
-        # it returns send_unconfirmed instead of raising, so an Exception that
-        # gets here was raised before the click. Booking it as unknown blocked
-        # the person for good over a page that merely failed to load.
+        # Only an explicit pre-click marker establishes that a retry is safe.
+        status = "unknown" if _message_dispatched(extractor) else "not_sent"
         ledger.append(
             {
                 "attempt": attempt,
-                "status": "not_sent",
-                "detail": f"exception before send: {type(exc).__name__}",
+                "status": status,
+                "detail": f"send raised {type(exc).__name__}; dispatch {status}",
             }
         )
-        setattr(exc, "ext_send_status", "not_sent")
+        setattr(exc, "ext_send_status", status)
         raise
     except BaseException:
         # Cancellation the budget does not own (client cancel, shutdown). The
@@ -846,7 +855,9 @@ def _profile_urn_or_none(value: str) -> str | None:
 
 def _message_dispatched(extractor: Any) -> bool:
     """The sender's dispatch marker; an extractor without one fails closed."""
-    return _marker_set(lambda: getattr(extractor, "message_submit_dispatched", True))
+    return _marker_set(
+        lambda: getattr(extractor, "message_submit_dispatched", None) is not False
+    )
 
 
 def _close_unverified(ledger: outreach.Ledger, attempt: str, detail: str) -> None:
@@ -1722,6 +1733,9 @@ def register_ext_tools(
         outreach ledger; the same text is never sent twice to the same person
         unless allow_repeat is true (intended for test sends to the canary only).
 
+        Snapshot: a no_conversation read proves an empty thread;
+        pre_click_snapshot_failed refuses before any send (retry_safe=true).
+
         Returns status verified / unverified / not_sent / unknown / duplicate;
         dry_run without confirm_send; refusals before any send:
         content_check_failed, repeat_not_allowed (allow_repeat to a
@@ -1879,6 +1893,9 @@ def register_ext_tools(
         confirm_send=false it only reports the plan (status dry_run). Refusals
         before any send: content_check_failed, campaign_required,
         invalid_recipients, pace_budget_spent, campaign_quota_reached.
+
+        Snapshot: a no_conversation read proves an empty thread;
+        pre_click_snapshot_failed refuses before any send (retry_safe=true).
 
         Batch statuses: canary_unverified (an earlier canary may have left
         unverified: check it, no resend), canary_verified (canary read back, call again to
