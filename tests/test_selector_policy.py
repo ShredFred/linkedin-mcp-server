@@ -317,3 +317,33 @@ def test_a_removed_occurrence_fails_as_a_stale_count(
         ".artdeco-modal__content in _extract_overlay_content: registered 3, found 2"
         in _report(tree, capsys)
     )
+
+
+@pytest.mark.parametrize(
+    ("replacement", "expected"),
+    [
+        ("count = true", "count >= 1"),
+        ("reason = false", "nonempty reason"),
+    ],
+)
+def test_malformed_registry_is_refused(
+    tree: Path, capsys: pytest.CaptureFixture[str], replacement: str, expected: str
+) -> None:
+    field = replacement.split(" = ")[0]
+    registry = tree / "scripts" / "selector_policy_exceptions.toml"
+    content = registry.read_text(encoding="utf-8")
+    lines = content.splitlines()
+    ref = next(i for i, line in enumerate(lines) if line.startswith(f"{field} = "))
+    lines[ref] = replacement
+    registry.write_text("\n".join(lines), encoding="utf-8")
+    assert expected in _report(tree, capsys)
+
+
+def test_duplicate_registry_key_is_refused(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    registry = tree / "scripts" / "selector_policy_exceptions.toml"
+    content = registry.read_text(encoding="utf-8")
+    first = content.split("[[exception]]")[1]
+    registry.write_text(content + "[[exception]]" + first, encoding="utf-8")
+    assert "repeats an existing selector" in _report(tree, capsys)
