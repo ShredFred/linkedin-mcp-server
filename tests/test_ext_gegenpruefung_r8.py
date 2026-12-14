@@ -36,6 +36,8 @@ def _isolated(tmp_path, monkeypatch):
 
 
 class _Req:
+    url: str
+
     def __init__(self, body, method="POST"):
         self.method = method
         self.post_data = json.dumps(body) if not isinstance(body, str) else body
