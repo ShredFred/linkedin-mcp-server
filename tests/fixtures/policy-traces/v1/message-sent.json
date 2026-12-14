@@ -82,7 +82,7 @@
       "call": "send_message",
       "kind": "wait_for_function",
       "operation": "profile_message_target_ready",
-      "program_digest": "6fdb93099596",
+      "program_digest": "f47dd1a814d9",
       "section": "message",
       "timeout_ms": 10000
     },
@@ -90,7 +90,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "profile_message_target",
-      "program_digest": "c6dd6ce777dc",
+      "program_digest": "ea5ac0dbefcd",
       "section": "message"
     },
     {
@@ -280,6 +280,20 @@
       "section": "message"
     },
     {
+      "call": "send_message",
+      "callback_id": "callback-3",
+      "event": "request",
+      "kind": "listener.add",
+      "section": "message"
+    },
+    {
+      "call": "send_message",
+      "callback_id": "callback-4",
+      "event": "response",
+      "kind": "listener.add",
+      "section": "message"
+    },
+    {
       "arg": {
         "message": "New text",
         "profilePath": "/in/ada-lovelace/",
@@ -325,6 +339,20 @@
       "section": "message"
     },
     {
+      "call": "send_message",
+      "callback_id": "callback-3",
+      "event": "request",
+      "kind": "listener.remove",
+      "section": "message"
+    },
+    {
+      "call": "send_message",
+      "callback_id": "callback-4",
+      "event": "response",
+      "kind": "listener.remove",
+      "section": "message"
+    },
+    {
       "arg": {
         "owner": {
           "handle": "handle-1"
@@ -354,6 +382,7 @@
   ],
   "result": {
     "message": "Message submitted and confirmed in the conversation UI.",
+    "message_urn": null,
     "recipient_selected": true,
     "retry_safe": false,
     "sent": true,

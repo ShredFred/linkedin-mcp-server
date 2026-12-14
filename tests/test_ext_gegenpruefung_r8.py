@@ -59,6 +59,37 @@ class _Resp:
         return self._payload
 
 
+def test_capture_rolls_back_partial_registration():
+    class FailingPage(_Page):
+        def on(self, event, fn):
+            super().on(event, fn)
+            if event == "response":
+                raise RuntimeError("response registration failed")
+
+    page = FailingPage()
+    capture = cap.SendResponseCapture(page, TEXT)
+    capture.arm()
+    capture.disarm()
+    assert page.handlers == {"request": [], "response": []}
+
+
+def test_capture_detaches_response_even_if_request_removal_fails():
+    class FailingPage(_Page):
+        def remove_listener(self, event, fn):
+            if event == "request":
+                raise RuntimeError("request removal failed")
+            super().remove_listener(event, fn)
+
+    page = FailingPage()
+    capture = cap.SendResponseCapture(page, TEXT)
+    capture.arm()
+    capture.disarm()
+    assert page.handlers["response"] == []
+    (leftover_callback,) = page.handlers["request"]
+    leftover_callback(object())
+    assert capture._started == []
+
+
 class _Page:
     def __init__(self):
         self.handlers = {"request": [], "response": []}

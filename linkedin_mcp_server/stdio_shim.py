@@ -373,7 +373,7 @@ class Shim:
         if resp is not None and "result" in resp:
             worker.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
             lst = self._internal_request(worker, "tools/list", {})
-        if lst is None or "result" not in lst:
+        if resp is None or lst is None or "result" not in lst:
             self.worker = None
             alive = worker.proc.poll() is None
             worker.stop(0.5)

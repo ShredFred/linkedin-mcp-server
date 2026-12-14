@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import quote_plus
 
-import asyncio
-import logging
-import re
-
 from patchright.async_api import TimeoutError as PlaywrightTimeoutError
 
+import linkedin_mcp_server.linkedin.ext_message_structure as structure
 from linkedin_mcp_server.core.exceptions import (
     ConversationNotFoundError,
     InvalidReferenceError,
     LinkedInOperationError,
 )
-from linkedin_mcp_server.linkedin import ext_message_structure as structure
 from linkedin_mcp_server.linkedin.content import PageContentReader
 from linkedin_mcp_server.linkedin.identifiers import (
     messaging_thread_url,

@@ -408,7 +408,9 @@ class Collector:
             if not isinstance(spec, dict):
                 continue
             name = str(spec.get("name") or f"radar{i + 1}")
-            got = await self._part(f"radar_group:{name}", self._radar_group(spec, name))
+            got: dict[str, Any] | None = await self._part(
+                f"radar_group:{name}", self._radar_group(spec, name)
+            )
             if got is None:
                 got = {"enabled": True, "failed": True, "posts": []}
             got["name"] = name

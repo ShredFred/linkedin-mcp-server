@@ -532,7 +532,7 @@ async def _pre_click_snapshot(
         urns = []
         for m in msgs:
             u = m.get("message_urn") if isinstance(m, dict) else None
-            if not structure.is_message_urn(u):
+            if not isinstance(u, str) or not structure.is_message_urn(u):
                 raise _SnapshotFailed("message without urn")
             urns.append(u)
         urns = sorted(set(urns))

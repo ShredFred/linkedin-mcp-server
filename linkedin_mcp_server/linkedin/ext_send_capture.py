@@ -380,28 +380,41 @@ class SendResponseCapture:
         # already on its way before the click is not this send's answer.
         self._started: list[Any] = []
         self._armed = False
+        self._listeners = (
+            ("request", self._on_request),
+            ("response", self._on_response),
+        )
 
     def arm(self) -> None:
         """Arm immediately before the submit click."""
+        if self._armed:
+            return
         try:
-            self._page.on("request", self._on_request)
-            self._page.on("response", self._on_response)
+            for event, callback in self._listeners:
+                self._page.on(event, callback)
             self._armed = True
         except Exception:
             logger.debug("send response capture could not be armed", exc_info=True)
+            self._remove_listeners()
 
     def disarm(self) -> None:
         if not self._armed:
             return
         self._armed = False
-        try:
-            self._page.remove_listener("request", self._on_request)
-            self._page.remove_listener("response", self._on_response)
-        except Exception:
-            logger.debug("send response capture could not be removed", exc_info=True)
+        self._remove_listeners()
+
+    def _remove_listeners(self) -> None:
+        for event, callback in self._listeners:
+            try:
+                self._page.remove_listener(event, callback)
+            except Exception:
+                logger.debug(
+                    "send capture listener could not be removed", exc_info=True
+                )
 
     def _on_request(self, request: Any) -> None:
-        self._started.append(request)
+        if self._armed:
+            self._started.append(request)
 
     def _create_requests_started(self) -> int:
         """Create calls carrying this text started after arm(), answered or not."""
@@ -417,6 +430,8 @@ class SendResponseCapture:
         return n
 
     def _on_response(self, response: Any) -> None:
+        if not self._armed:
+            return
         # Synchronous on purpose: the body is read in message_urn() inside the
         # call, never in a task detached from it.
         try:
