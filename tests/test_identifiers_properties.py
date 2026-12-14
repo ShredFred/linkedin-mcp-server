@@ -12,7 +12,6 @@ from linkedin_mcp_server.core.destination import is_linkedin_landing
 from linkedin_mcp_server.core.exceptions import InvalidReferenceError
 from linkedin_mcp_server.linkedin.identifiers import (
     company_page_url,
-    job_id_from_search_query,
     job_view_url,
     messaging_thread_url,
     normalize_company_identifier,
@@ -22,7 +21,6 @@ from linkedin_mcp_server.linkedin.identifiers import (
     normalize_profile_urn,
     normalize_thread_id,
     person_profile_url,
-    reply_thread_id,
 )
 from linkedin_mcp_server.linkedin.link_metadata import classify_link
 from property_strategies import job_addresses, known_job_addresses, references
@@ -40,7 +38,6 @@ NORMALIZERS: dict[str, Normalizer] = {
     "company": normalize_company_identifier,
     "job": normalize_job_id,
     "thread": normalize_thread_id,
-    "reply_thread": reply_thread_id,
     "opaque": _opaque,
     "profile_urn": normalize_profile_urn,
 }
@@ -49,7 +46,6 @@ IDEMPOTENT = (
     "company",
     "job",
     "thread",
-    "reply_thread",
     "opaque",
     "profile_urn",
 )
@@ -80,7 +76,6 @@ WELL_FORMED: dict[str, st.SearchStrategy[str]] = {
     ),
     "job": _JOB_ID,
     "thread": _THREAD_ID,
-    "reply_thread": _THREAD_ID,
     "opaque": _JOB_ID,
     "profile_urn": st.one_of(
         _URN_ID, _URN_ID.map(lambda urn: f"urn:li:fsd_profile:{urn}")
@@ -176,6 +171,13 @@ def test_a_job_link_names_the_same_job_as_input_and_as_reference(address: str) -
 def test_a_job_address_names_the_job_it_was_written_for(known: tuple[str, str]) -> None:
     address, job_id = known
 
+    # The canonical numeric form is always accepted. Refuse URL title
+    # decoration that would require decoding a percent twice.
+    if "/jobs/view/" in address and "%25" in address:
+        with pytest.raises(InvalidReferenceError):
+            normalize_job_id(address)
+        assert classify_link(address) is None
+        return
     assert normalize_job_id(address) == job_id
     assert classify_link(address) == ("job", f"/jobs/view/{job_id}/")
 
@@ -195,7 +197,8 @@ def test_a_search_query_selects_a_job_only_through_exactly_one_selection(
     named = [value for value in selections if value]
     expected = named[0] if len(named) == 1 and named[0] in ("7", "4252026496") else None
 
-    assert job_id_from_search_query(query) == expected
+    address = f"https://www.linkedin.com/jobs/search/?{query}"
+    assert _accepted(normalize_job_id, address) == expected
 
 
 @given(slug=_HOST_SHAPED, tail=st.sampled_from(("", "/", "/about/")))

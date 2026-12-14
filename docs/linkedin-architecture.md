@@ -107,7 +107,7 @@ a page-owning collaborator.
 - `job_pages` -> `capture`, `content`, `contracts`, `job_policy`, `link_metadata`, `navigation`, `session`, `text`
 - `job_policy` -> `link_metadata`, `text`
 - `jobs` -> `capture`, `contracts`, `identifiers`, `job_pages`, `job_policy`, `link_metadata`, `navigation`, `search_urls`, `session`, `text`
-- `link_metadata` -> _(none)_
+- `link_metadata` -> `identifiers`
 - `message_sender` -> `contracts`, `ext_send_capture`, `ext_urls`, `identifiers`, `navigation`, `session`
 - `navigation` -> `ext_cloudflare`, `session`
 - `person` -> `capture`, `contracts`, `ext_post_outcome`, `fields`, `identifiers`, `link_metadata`, `navigation`, `profile_page`, `search_urls`, `session`, `text`
