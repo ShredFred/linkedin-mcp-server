@@ -124,3 +124,31 @@ symbol = "_IDENTITY_JS"
 text = ".artdeco-entity-lockup__title"
 count = 1
 reason = "Reads the checked identity's name within a scoped actor radio row; generic row text can also include job titles and is not accepted as identity."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_company_actions.py"
+symbol = "_comment_hits"
+text = ".comments-comment-entity"
+count = 1
+reason = "Reads outcome evidence inside the exact activity card only, matching the normalized submitted text and exact author line. Older comment wrappers need not be article elements or expose data-id."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MENU_LABELS_JS"
+text = ".artdeco-dropdown__content"
+count = 1
+reason = "Reports visible bounded labels only after the sent-view option was not found. The result is diagnostic, not used to select or click any option."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_mentions.py"
+symbol = "_ENTITIES_JS"
+text = ".ql-mention"
+count = 1
+reason = "Reads the existing mention link in the already scoped editor when its structured node data is unavailable. Verification still compares exact entity IDs; plain text or absence does not prove a linked mention."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_mentions.py"
+symbol = "_STATE_JS"
+text = ".suggestion"
+count = 1
+reason = "Reads an unresolved decoration inside the scoped editor. A pending decoration blocks verification; a wrapper need not supply the alternative data-decoration-id."
