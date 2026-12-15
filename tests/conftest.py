@@ -170,6 +170,40 @@ def pytest_sessionfinish(session, exitstatus):
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
+#: Overrides the base directory of the stand-in homes.
+_TEST_HOMES_ENV = "LINKEDIN_MCP_TEST_HOMES"
+
+
+def _test_homes_base() -> Path:
+    override = os.environ.get(_TEST_HOMES_ENV)
+    if override:
+        return Path(override)
+    return Path(_REAL_HOME) / ".linkedin-mcp-test-homes"
+
+
+def _prune_orphaned_homes(base: Path) -> None:
+    """Remove per-process directories whose process is no longer running.
+
+    A killed run cannot reach its own cleanup; without this its directory
+    stayed in the base for good. Only purely numeric names are touched.
+    """
+    import shutil
+
+    import psutil
+
+    try:
+        entries = list(os.scandir(base))
+    except FileNotFoundError:
+        return
+    for entry in entries:
+        if not entry.is_dir() or not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == os.getpid() or psutil.pid_exists(pid):
+            continue
+        shutil.rmtree(entry.path, ignore_errors=True)
+
+
 @pytest.fixture(scope="session")
 def _stand_in_homes():
     """One directory per worker session for the stand-in homes, removed after.
@@ -180,18 +214,25 @@ def _stand_in_homes():
     (an AppContainer grant on AppData, a writable volume root). The account
     home passes, which is why the installer used to fall back into it. The
     guard's patterns do not match this name, and the directory goes at the end.
+    ``LINKEDIN_MCP_TEST_HOMES`` names another base; directories left by runs
+    whose process is gone are pruned at the start, and the session fails if
+    its own directory is still there at the end.
     """
     import itertools
     import shutil
 
-    root = os.path.join(_REAL_HOME, ".linkedin-mcp-test-homes", str(os.getpid()))
-    os.makedirs(root)
+    base = _test_homes_base()
+    _prune_orphaned_homes(base)
+    root = base / str(os.getpid())
+    root.mkdir(parents=True)
     try:
-        yield Path(root), itertools.count()
+        yield root, itertools.count()
     finally:
         shutil.rmtree(root, ignore_errors=True)
         with contextlib.suppress(OSError):
-            os.rmdir(os.path.dirname(root))
+            base.rmdir()
+        if root.exists():
+            pytest.fail(f"stand-in homes were not removed: {root}", pytrace=False)
 
 
 @pytest.fixture(autouse=True)
