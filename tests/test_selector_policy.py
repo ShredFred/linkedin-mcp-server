@@ -1,13 +1,12 @@
 """The selector policy check refuses class, label-value and text selectors.
 
-Snippets pin each rule; planted faults run the real check against a copy of
-the package, so a change to a registered dependency fails it.
+Snippets pin each rule; planted faults run the real check against a
+minimal source tree with known selector dependencies.
 """
 
 from __future__ import annotations
 
 import importlib.util
-import shutil
 import sys
 from pathlib import Path
 
@@ -204,16 +203,21 @@ def test_an_exception_pins_the_decoded_js_selector(
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
-    """A copy of the package and its exceptions that passes the check."""
-    shutil.copytree(
-        _REPO_ROOT / "linkedin_mcp_server",
-        tmp_path / "linkedin_mcp_server",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    """A minimal approved tree, independent of production policy failures."""
+    sources = {
+        "core/utils.py": '_JOB_CARD_SELECTOR = \'a[href*="/jobs/view/"], [componentkey^="job-card-component-ref-"]\'\ndef handle_modal_close():\n    return \'button[aria-label="Dismiss"]\'\n',
+        "core/auth.py": "def is_logged_in():\n    return 'nav button:has-text(\"Home\")'\n",
+        "linkedin/message_sender.py": "_MESSAGE_COMPOSER_INSPECT_JS = \"Array.from(scope.querySelectorAll('.msg-form__send-toggle'))\"\n",
+        "linkedin/capture.py": 'def _extract_overlay_content():\n    wait = ".artdeco-modal__content"\n    root = ".artdeco-modal__content"\n    raise ValueError("(dialog[open] or .artdeco-modal__content)")\n',
+    }
+    for relative, content in sources.items():
+        file = tmp_path / "linkedin_mcp_server" / relative
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, encoding="utf-8")
     (tmp_path / "scripts").mkdir()
-    shutil.copy(
-        _REPO_ROOT / "scripts" / "selector_policy_exceptions.toml",
-        tmp_path / "scripts",
+    (tmp_path / "scripts" / "selector_policy_exceptions.toml").write_text(
+        '[[exception]]\nfile = "linkedin_mcp_server/core/utils.py"\nsymbol = "handle_modal_close"\ntext = "[aria-label=\\"Dismiss\\"]"\ncount = 1\nreason = \'Synthetic test dependency\'\n\n[[exception]]\nfile = "linkedin_mcp_server/core/auth.py"\nsymbol = "is_logged_in"\ntext = ":has-text(\\"Home\\")"\ncount = 1\nreason = \'Synthetic test dependency\'\n\n[[exception]]\nfile = "linkedin_mcp_server/linkedin/message_sender.py"\nsymbol = "_MESSAGE_COMPOSER_INSPECT_JS"\ntext = ".msg-form__send-toggle"\ncount = 1\nreason = \'Synthetic test dependency\'\n\n[[exception]]\nfile = "linkedin_mcp_server/linkedin/capture.py"\nsymbol = "_extract_overlay_content"\ntext = ".artdeco-modal__content"\ncount = 3\nreason = \'Synthetic test dependency\'\n\n',
+        encoding="utf-8",
     )
     assert _CHECK.main(["--root", str(tmp_path)]) == 0
     return tmp_path
@@ -241,7 +245,7 @@ def test_a_class_in_a_shared_selector_constant_fails(
         """_JOB_CARD_SELECTOR = 'a[href*="/jobs/view/"], [componentkey^="job-card-component-ref-"]'""",
         '_JOB_CARD_SELECTOR = "div.job-card-container__link"',
     )
-    assert "core/utils.py:26: bem-class: .job-card-container__link" in _report(
+    assert "core/utils.py:1: bem-class: .job-card-container__link" in _report(
         tree, capsys
     )
 
@@ -313,3 +317,33 @@ def test_a_removed_occurrence_fails_as_a_stale_count(
         ".artdeco-modal__content in _extract_overlay_content: registered 3, found 2"
         in _report(tree, capsys)
     )
+
+
+@pytest.mark.parametrize(
+    ("replacement", "expected"),
+    [
+        ("count = true", "count >= 1"),
+        ("reason = false", "nonempty reason"),
+    ],
+)
+def test_malformed_registry_is_refused(
+    tree: Path, capsys: pytest.CaptureFixture[str], replacement: str, expected: str
+) -> None:
+    field = replacement.split(" = ")[0]
+    registry = tree / "scripts" / "selector_policy_exceptions.toml"
+    content = registry.read_text(encoding="utf-8")
+    lines = content.splitlines()
+    ref = next(i for i, line in enumerate(lines) if line.startswith(f"{field} = "))
+    lines[ref] = replacement
+    registry.write_text("\n".join(lines), encoding="utf-8")
+    assert expected in _report(tree, capsys)
+
+
+def test_duplicate_registry_key_is_refused(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    registry = tree / "scripts" / "selector_policy_exceptions.toml"
+    content = registry.read_text(encoding="utf-8")
+    first = content.split("[[exception]]")[1]
+    registry.write_text(content + "[[exception]]" + first, encoding="utf-8")
+    assert "repeats an existing selector" in _report(tree, capsys)

@@ -48,7 +48,6 @@ FORK_DEPLOYMENT = {
 }
 os.environ.update(FORK_DEPLOYMENT)
 
-import pytest  # noqa: E402
 
 # The differential accounting is a plugin rather than a directory conftest so
 # that it is loaded wherever those cases run, the xdist controller included,

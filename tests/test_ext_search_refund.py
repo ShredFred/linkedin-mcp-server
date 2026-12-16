@@ -90,26 +90,25 @@ def test_find_events_refunds_only_failed_queries(monkeypatch):
     assert _searches() == 2
 
 
-def test_backfill_raise_doubles_until_2026_11_24_then_falls_back(monkeypatch):
-    # conftest blanks PACE_TEMP_RAISES; read the shipped value from the source.
-    import ast
-    import inspect
+def test_temporary_cap_for_one_day_expires_at_local_date_boundary(monkeypatch):
+    # Synthetic limits test the date mechanism without assuming the operator's
+    # mutable entries or changing any actual cap.
+    monkeypatch.setattr(
+        outreach,
+        "PACE_TEMP_RAISES",
+        {
+            "search": {
+                "day": 3,
+                "week": 10,
+                "days": {"2026-01-02": 4},
+                "until": "2026-01-02",
+            }
+        },
+    )
 
-    src = inspect.getsource(outreach)
-    node = next(
-        n
-        for n in ast.parse(src).body
-        if isinstance(n, ast.AnnAssign)
-        and getattr(n.target, "id", "") == "PACE_TEMP_RAISES"
-    )
-    monkeypatch.setattr(outreach, "PACE_TEMP_RAISES", ast.literal_eval(node.value))
-    assert outreach.pace_budget("search", datetime(2026, 11, 24, 23).astimezone()) == {
-        "day": outreach.PACE_TEMP_RAISES["search"]["day"],
-        "week": outreach.PACE_TEMP_RAISES["search"]["week"],
-    }
-    assert outreach.pace_budget("search", datetime(2026, 12, 3, 12).astimezone())["day"] == 320
-    assert outreach.pace_budget("search", datetime(2026, 12, 4, 12).astimezone())["day"] == 300
-    assert (
-        outreach.pace_budget("search", datetime(2026, 12, 8, 0, 5).astimezone())
-        == outreach.PACE_BUDGETS["search"]
-    )
+    def budget(day, hour):
+        return outreach.pace_budget("search", datetime(2026, 1, day, hour).astimezone())
+
+    assert budget(1, 23) == {"day": 3, "week": 10}
+    assert budget(2, 23) == {"day": 4, "week": 10}
+    assert budget(3, 0) == outreach.PACE_BUDGETS["search"]

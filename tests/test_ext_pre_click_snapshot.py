@@ -83,7 +83,11 @@ class _Ex:
 
     async def send_message(self, username, message, *, confirm_send, **kw):  # noqa: ARG002
         self.clicked = True
-        return {"sent": True, "message_urn": self.create_urn, "url": "/messaging/thread/2-T1/"}
+        return {
+            "sent": True,
+            "message_urn": self.create_urn,
+            "url": "/messaging/thread/2-T1/",
+        }
 
 
 def _send(ex):
@@ -91,7 +95,11 @@ def _send(ex):
 
     return asyncio.run(
         m._send_and_verify(
-            ex, outreach.Ledger.default(), "partner-slug", TEXT, campaign=None,
+            ex,
+            outreach.Ledger.default(),
+            "partner-slug",
+            TEXT,
+            campaign=None,
             profile_urn=PARTNER,
         )
     )
@@ -139,7 +147,10 @@ def test_new_urn_outside_the_snapshot_verifies():
         {"error": "x"},
         {"conversation_urn": None, "partner_profile_urns": None, "messages": []},
         {**_thread([OLD]), "messages": [{"message_urn": None, "text": TEXT}]},
-        {**_thread([OLD]), "partner_profile_urns": ["urn:li:fsd_profile:ACoAAOther0001"]},
+        {
+            **_thread([OLD]),
+            "partner_profile_urns": ["urn:li:fsd_profile:ACoAAOther0001"],
+        },
         {**_thread([OLD]), "owner_conflict": True},
     ],
 )
@@ -174,7 +185,13 @@ def test_all_target_fields_naming_the_send_still_bind():
 
 
 async def test_second_started_create_request_without_answer_is_ambiguous():
-    from tests.test_ext_gegenpruefung_r8 import _Page as _CapPage, _Req, _Resp, URN, CREATE
+    from tests.test_ext_gegenpruefung_r8 import (
+        _Page as _CapPage,
+        _Req,
+        _Resp,
+        URN,
+        CREATE,
+    )
 
     page = _CapPage()
     c = cap.SendResponseCapture(page, TEXT)

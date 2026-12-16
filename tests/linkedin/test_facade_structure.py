@@ -38,7 +38,7 @@ LINKEDIN_MCP_FORK_FACADE_STATE = {"_ext_navigator", "_ext_session"}
 
 PUBLIC_SIGNATURES = {
     "click_button_by_text": "(self, text: 'str', *, scope: 'str' = 'main', timeout: 'int' = 5000) -> 'bool'",
-    "connect_with_person": "(self, username: 'str', *, note: 'str | None' = None) -> 'dict[str, Any]'",
+    "connect_with_person": "(self, username: 'str', *, note: 'str | None' = None, expected_profile_urn: 'str | None' = None) -> 'dict[str, Any]'",
     "extract_feed": "(self, num_posts: 'int' = 10, scroll_gate: 'ScrollGate | None' = None) -> 'ExtractedSection'",
     "extract_page": "(self, url: 'str', section_name: 'str', max_scrolls: 'int | None' = None) -> 'ExtractedSection'",
     "get_company_employees": "(self, company_name: 'str', keywords: 'str | None' = None) -> 'dict[str, Any]'",
@@ -86,7 +86,7 @@ DELEGATES = {
 
 DELEGATE_CALLS = {
     "click_button_by_text": "self._content.click_button_by_text(text, scope=scope, timeout=timeout)",
-    "connect_with_person": "self._connection.connect_with_person(username, note=note)",
+    "connect_with_person": "self._connection.connect_with_person(username, note=note, expected_profile_urn=expected_profile_urn)",
     "extract_feed": "self._feed.extract_feed(num_posts, scroll_gate)",
     "extract_page": "self._capture.extract_page(url, section_name, max_scrolls)",
     "get_company_employees": "self._company.get_company_employees(company_name, keywords)",
@@ -196,8 +196,15 @@ def _assert_delegate_bodies(source: str) -> None:
     for name, (owner, target) in DELEGATES.items():
         method = _method(facade, name)
         statements = method.body[1:] if ast.get_docstring(method) else method.body
-        assert len(statements) == 1
-        statement = statements[0]
+        if name == "connect_with_person":
+            # Keep the no-URN compatibility path and verify the bound path below.
+            conditional, statement = statements
+            assert ast.unparse(conditional) == (
+                "if expected_profile_urn is None:\n"
+                "    return await self._connection.connect_with_person(username, note=note)"
+            )
+        else:
+            (statement,) = statements
         assert isinstance(statement, ast.Return)
         assert isinstance(statement.value, ast.Await)
         call = statement.value.value

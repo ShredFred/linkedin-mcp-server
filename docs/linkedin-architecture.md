@@ -22,7 +22,7 @@ a page-owning collaborator.
 | `connection_actions` | `ACTION_SIGNALS_JS`, `CLICK_INCOMING_ACCEPT_JS`, `ConnectionActions`, `INVITATION_PENDING_JS`, `MENU_PENDING_JS`, `OPEN_MORE_BUTTON_JS`, `ReadMainProfile`, `SENT_INVITATIONS_URL` | `page-owning` |
 | `content` | `PageContentReader` | `page-owning` |
 | `contracts` | `ExtractedSection`, `FilterValidationError`, `RATE_LIMITED_SECTION_TEXT`, `SEND_INTERRUPTED_WARNING`, `before_the_reply_deadline()`, `is_invisible_control()`, `message_action_result()`, `normalize_message_text()`, `rate_limited_section_error()`, `refuse_an_invalid_message()` | `browser-free` |
-| `conversations` | `ConversationReader`, `strip_select_conversation_prefix()` | `page-owning` |
+| `conversations` | `ConversationReader`, `participant_from_row_label()`, `strip_select_conversation_prefix()` | `page-owning` |
 | `ext_actions` | `ExtActions`, `GROUPS_URL`, `PROFILE_VIEWS_URL`, `REPLY_EDITOR_POLL_S`, `REPLY_EDITOR_TIMEOUT_S`, `REPLY_MAX_EXPANSIONS`, `group_member_lines()`, `parse_group_id()`, `reply_permalink()`, `sent_age_days()` | `browser-free` |
 | `ext_cloudflare` | `CloudflareBlock`, `REASON`, `is_block()`, `raise_if_blocked()` | `browser-free` |
 | `ext_company_actions` | `ACTING_ROLES`, `ADMIN_POSTS_URL`, `ExtCompanyActions`, `MANAGE_ADMINS_URL`, `POST_URL`, `REACTIONS`, `ROLE_WORDS`, `SELF_MARKERS`, `blocked_page()`, `parse_own_role()`, `placeholder_names()`, `reaction_state()` | `browser-free` |
@@ -31,9 +31,10 @@ a page-owning collaborator.
 | `ext_composer_probe` | `ExtComposerProbe`, `FORBIDDEN_CLICK`, `KEEP_DRAFT_WORDS`, `STEP_ACTIONS`, `check_click_label()`, `check_steps()`, `check_type_mention()`, `check_url()`, `run_probe_steps()` | `browser-free` |
 | `ext_engagement` | `ExtEngagementReader`, `REACTION_ICONS`, `REACTION_TEXT`, `SEEN_ENV`, `SeenStore`, `engager_key()`, `parse_activity_id()`, `parse_person_ref()`, `parse_post_summary()`, `reaction_kind()`, `seen_path()`, `split_comment_lines()`, `split_engager_lines()` | `browser-free` |
 | `ext_events` | `ExtEventFinder`, `UnconfirmedEmpty`, `attendee_count()`, `date_text_past()`, `event_id()`, `event_summary()`, `keyword_url()`, `organiser_url()`, `parse_current_position()`, `parse_event_card()`, `parse_follower_lines()`, `place_facts()` | `page-owning` |
-| `ext_inmail` | `CREDITS_LINE_MAX`, `ExtInmail`, `SENT_SNIPPET_MAX`, `SN_INBOX_URL`, `canon()`, `credit_mentions()`, `credit_refusal()`, `credits_line()`, `credits_lines()`, `diagnose_credits_page()`, `edit_landed()`, `first_match()`, `mark_edited()`, `parse_credits()`, `parse_degree()`, `parse_sent_item()`, `pick_own_message()`, `strip_edit_marker()`, `thread_url()` | `browser-free` |
+| `ext_inmail` | `CREDITS_LINE_MAX`, `ExtInmail`, `SENT_SNIPPET_MAX`, `SN_INBOX_URL`, `canon()`, `credit_mentions()`, `credit_refusal()`, `credits_line()`, `credits_lines()`, `diagnose_credits_page()`, `edit_landed()`, `first_match()`, `mark_edited()`, `parse_credits()`, `parse_degree()`, `parse_sent_item()`, `pick_own_message()`, `profile_urn_matches()`, `strip_edit_marker()`, `thread_url()` | `browser-free` |
 | `ext_media` | `ALT_MAX`, `DOCUMENT_SUFFIXES`, `IMAGES_TOTAL_MAX_BYTES`, `IMAGE_MAX_BYTES`, `IMAGE_SUFFIXES`, `MAX_IMAGES`, `MediaAttacher`, `UNMEASURED_SUFFIXES`, `VIDEO_SUFFIXES`, `check_media()`, `describe()` | `browser-free` |
 | `ext_mentions` | `Mention`, `MentionWriter`, `apply_mention_list()`, `canon()`, `choose_option()`, `fold()`, `has_markup()`, `mentions_of()`, `parse_mentions()`, `parse_target()`, `plain_text()`, `plaintext_names()`, `prepare_text()`, `resolve_targets()` | `browser-free` |
+| `ext_message_structure` | `PROFILE_URN_RE`, `conversation_thread_id()`, `decode_payload()`, `is_message_urn()`, `is_messaging_payload_response()`, `mailbox_profile_urn()`, `payload_types()`, `sent_message_urn()`, `structured_conversation()`, `thread_id_from_url()` | `browser-free` |
 | `ext_network` | `ATTENDEE_FIELDS_CARD`, `ATTENDEE_FIELDS_MINIMAL`, `CONNECTIONS_URL`, `EVENT_COUNT_JS`, `EVENT_COUNT_WAIT_SECONDS`, `EVENT_STATUS_JS`, `ExtNetworkReader`, `MAX_ATTENDEE_PAGES`, `MAX_LIST_LIMIT`, `SENT_INVITATIONS_URL`, `SearchLimitReached`, `classify_action()`, `event_attendees_url()`, `event_page_flags()`, `is_search_limit_text()`, `own_rsvp_from()`, `parse_connected_date()`, `parse_degree()`, `project_attendees()`, `read_event_count()`, `split_person_lines()` | `browser-free` |
 | `ext_own_content` | `CANCEL_WORDS`, `CONFIRM_DELETE_WORDS`, `DELETE_COMMENT_WORDS`, `DELETE_POST_WORDS`, `DISCARD_WORDS`, `EDIT_COMMENT_WORDS`, `EDIT_POST_WORDS`, `ExtOwnContent`, `ME_URL`, `SAVE_WORDS`, `comment_permalink()`, `company_of()`, `parse_comment_ref()`, `post_gone_evidence()`, `prefill_matches()`, `same_company()`, `same_member()`, `slug_of()`, `text_matches()` | `browser-free` |
 | `ext_post` | `ExtPostComposer`, `FEED_URL`, `RECENT_ACTIVITY_URL`, `SHARE_URL` | `browser-free` |
@@ -44,6 +45,7 @@ a page-owning collaborator.
 | `ext_repost` | `ExtReposter`, `classify_menu_entry()`, `is_share_menu()`, `new_lines()`, `pick_entry()` | `browser-free` |
 | `ext_saved` | `CARD_HEADINGS`, `ExtSavedReader`, `REACTIONS_URL`, `SAVED_POSTS_URL`, `activity_id()`, `matches()`, `normalise_cards()`, `own_slug()`, `split_feed_text()` | `browser-free` |
 | `ext_selftest` | `outreach_selftest()` | `page-owning` |
+| `ext_send_capture` | `MISS_FILE`, `SHAPE_DIR_ENV`, `SHAPE_FILE`, `SendResponseCapture`, `answer_binds()`, `created_message_urns()`, `is_create_call()`, `record_miss_once()`, `record_shape_once()`, `redacted_shape()`, `request_binds()`, `request_carries_text()` | `browser-free` |
 | `ext_urls` | `BENIGN_PROFILE_QUERY`, `benign_query()`, `canonical_profile_path()`, `identity_path()`, `profile_key()`, `profile_slug_from_url()` | `browser-free` |
 | `extractor` | `LinkedInExtractor` | `page-owning` |
 | `feed` | `FEED_POST_BOUNDARIES_JS`, `FeedReader`, `ScrollGate`, `max_feed_scrolls()` | `page-owning` |
@@ -54,7 +56,7 @@ a page-owning collaborator.
 | `job_policy` | `ApplyType`, `JOB_SEARCH_PATHS`, `JobsTrackerStage`, `RESULTS_PER_LINKEDIN_PAGE`, `SAFETY_REDIRECT_PATH`, `SAVED_JOBS_PAGE_SIZE`, `SAVED_JOBS_PATHS`, `SAVED_JOBS_URL`, `SCROLL_BUDGET_TOTAL`, `SCROLL_DEADLINE_MAX`, `SEARCH_TIMEOUT_FRACTION`, `apply_link_missing_section_error()`, `dropped_filters_section_error()`, `dropped_offset_section_error()`, `employer_apply_url()`, `label_similar_jobs()`, `lost_keywords_section_error()`, `missing_description_section_error()`, `no_matching_jobs_section_error()`, `posting_state()`, `reaches_the_public_internet()`, `reconcile_search_references()`, `route()`, `same_job_search()` | `browser-free` |
 | `jobs` | `JobReader` | `browser-free` |
 | `link_metadata` | `JOB_PATH_RE`, `RawReference`, `Reference`, `ReferenceKind`, `build_references()`, `choose_reference_text()`, `classify_link()`, `clean_heading()`, `clean_label()`, `dedupe_references()`, `derive_context()`, `normalize_reference()`, `normalize_url()` | `browser-free` |
-| `message_sender` | `MessageSender` | `page-owning` |
+| `message_sender` | `MessageSender`, `PROFILE_MESSAGE_CANDIDATES_JS` | `page-owning` |
 | `navigation` | `PageNavigator`, `RATE_LIMIT_DEFAULT_WAIT`, `RATE_LIMIT_MAX_WAIT`, `RATE_LIMIT_MIN_WAIT`, `WaitUntil`, `assert_linkedin_destination()`, `is_linkedin_auth_path()`, `is_linkedin_host()`, `raise_if_rate_limited_response()` | `page-owning` |
 | `person` | `PersonReader`, `resolve_self_slug()`, `slug_source()` | `page-owning` |
 | `posts` | `PostSearch` | `browser-free` |
@@ -69,10 +71,10 @@ a page-owning collaborator.
 - `capture` -> `content`, `contracts`, `feed_payload`, `link_metadata`, `navigation`, `session`, `text`
 - `company` -> `capture`, `contracts`, `fields`, `identifiers`, `link_metadata`, `search_urls`, `session`
 - `connection` -> _(none)_
-- `connection_actions` -> `connection`, `identifiers`, `navigation`, `session`
+- `connection_actions` -> `connection`, `ext_inmail`, `identifiers`, `navigation`, `session`
 - `content` -> `session`, `text`
 - `contracts` -> `identifiers`, `link_metadata`
-- `conversations` -> `content`, `identifiers`, `link_metadata`, `navigation`, `profile_page`, `session`, `text`
+- `conversations` -> `content`, `ext_message_structure`, `identifiers`, `link_metadata`, `navigation`, `profile_page`, `session`, `text`
 - `ext_actions` -> `ext_mentions`, `ext_network`
 - `ext_cloudflare` -> _(none)_
 - `ext_company_actions` -> `ext_composer_labels`, `ext_mentions`
@@ -84,6 +86,7 @@ a page-owning collaborator.
 - `ext_inmail` -> `ext_actions`
 - `ext_media` -> `ext_composer_labels`, `ext_mentions`
 - `ext_mentions` -> `ext_composer_labels`
+- `ext_message_structure` -> _(none)_
 - `ext_network` -> `navigation`, `session`
 - `ext_own_content` -> `ext_actions`, `ext_composer_labels`, `ext_engagement`, `ext_inmail`, `ext_mentions`
 - `ext_post` -> `ext_composer_labels`, `ext_media`, `ext_mentions`, `ext_post_outcome`, `navigation`, `session`
@@ -94,6 +97,7 @@ a page-owning collaborator.
 - `ext_repost` -> `ext_actions`
 - `ext_saved` -> _(none)_
 - `ext_selftest` -> `connection`, `connection_actions`, `ext_urls`, `identifiers`, `message_sender`, `navigation`, `session`
+- `ext_send_capture` -> _(none)_
 - `ext_urls` -> _(none)_
 - `extractor` -> `capture`, `company`, `connection_actions`, `content`, `contracts`, `conversations`, `feed`, `job_pages`, `job_policy`, `jobs`, `message_sender`, `navigation`, `person`, `posts`, `profile_page`, `session`, `text`
 - `feed` -> `content`, `contracts`, `feed_payload`, `navigation`, `session`, `text`
@@ -103,8 +107,8 @@ a page-owning collaborator.
 - `job_pages` -> `capture`, `content`, `contracts`, `job_policy`, `link_metadata`, `navigation`, `session`, `text`
 - `job_policy` -> `link_metadata`, `text`
 - `jobs` -> `capture`, `contracts`, `identifiers`, `job_pages`, `job_policy`, `link_metadata`, `navigation`, `search_urls`, `session`, `text`
-- `link_metadata` -> _(none)_
-- `message_sender` -> `contracts`, `ext_urls`, `identifiers`, `navigation`, `session`
+- `link_metadata` -> `identifiers`
+- `message_sender` -> `contracts`, `ext_send_capture`, `ext_urls`, `identifiers`, `navigation`, `session`
 - `navigation` -> `ext_cloudflare`, `session`
 - `person` -> `capture`, `contracts`, `ext_post_outcome`, `fields`, `identifiers`, `link_metadata`, `navigation`, `profile_page`, `search_urls`, `session`, `text`
 - `posts` -> `capture`, `contracts`, `link_metadata`, `search_urls`

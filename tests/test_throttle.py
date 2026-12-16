@@ -385,29 +385,21 @@ class TestTheRecordBelongsToOneCall:
 
         assert seen["evidence"] is None
 
-    async def test_a_browserless_call_is_not_told_about_another_calls_refusals(
-        self,
-    ):
-        # get_session_status runs beside the browser lock and never clears the
-        # record, so a refusal the last browser call met is still in it.
-        from linkedin_mcp_server.sequential_tool_middleware import (
-            SequentialToolExecutionMiddleware,
-        )
+    async def test_a_browserless_call_is_not_told_about_another_calls_refusals(self):
+        import asyncio
 
+        ready = asyncio.Event()
+
+        async def browserless_call():
+            await ready.wait()
+            assert throttled_count() == 1
+            return throttle_evidence()
+
+        # Spawn before entering the browser scope: a separate client call must
+        # not inherit the browser call's context even while its record is live.
+        reader = asyncio.create_task(browserless_call())
         with browser_call_record():
             record(response(429, "https://www.linkedin.com/voyager/api/messaging/x"))
-
-        seen: dict[str, str | None] = {}
-
-        async def call_next(context):
-            seen["evidence"] = throttle_evidence()
-            return "ok"
-
-        context = MagicMock()
-        context.message.name = "get_session_status"
-        context.fastmcp_context = None
-
-        await SequentialToolExecutionMiddleware().on_call_tool(context, call_next)
-
-        assert throttled_count() == 1
-        assert seen["evidence"] is None
+            assert throttle_evidence() is not None
+            ready.set()
+            assert await reader is None

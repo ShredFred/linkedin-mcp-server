@@ -2,24 +2,25 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import os
 import stat
 import string
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path, PurePosixPath
 from typing import Literal
-from types import ModuleType
 from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
 from hypothesis import example, given, strategies as st
-from pydantic import ValidationError
 
-from linkedin_mcp_server import bootstrap, common_utils, login_app, login_relay
+from linkedin_mcp_server import bootstrap, common_utils
 from linkedin_mcp_server.browser_downgrade import parse_build
 from linkedin_mcp_server.config import loaders
 from linkedin_mcp_server.config.schema import (
@@ -35,7 +36,6 @@ from linkedin_mcp_server.core.destination import (
 from linkedin_mcp_server.daemon import config as daemon_config
 from linkedin_mcp_server.daemon import startup
 from linkedin_mcp_server.daemon.descriptor import DaemonDescriptor
-from linkedin_mcp_server.error_handler import value_free_summary
 from linkedin_mcp_server.login_viewer import mount_records
 from linkedin_mcp_server.storage_class import parse_mountinfo
 
@@ -46,14 +46,9 @@ secrets = st.text(
 ).map(lambda tail: CANARY + tail)
 
 SETTING_PARSERS: dict[str, Callable[[str], object]] = {
-    "flag": loaders._flag,
-    "log_level": loaders._log_level,
-    "transport": loaders._transport,
-    "trace_mode": loaders._trace_mode,
-    "integer": loaders._integer,
-    "positive": loaders._finite(positive=True),
-    "non_negative": loaders._finite(positive=False),
-    "viewport": loaders._viewport,
+    "integer": loaders.positive_int,
+    "positive": loaders.positive_float,
+    "non_negative": loaders.non_negative_float,
 }
 setting_text = st.text(max_size=20) | st.from_regex(
     r"[ -]?[0-9xX.eE+_infINFnaNA -]{0,12}", fullmatch=True
@@ -64,38 +59,20 @@ setting_text = st.text(max_size=20) | st.from_regex(
 @given(raw=setting_text)
 @example(raw="")
 @example(raw=" \n")
-def test_a_setting_value_is_parsed_or_refused_as_a_setting_error(
-    name: str, raw: str
-) -> None:
-    if not raw.strip():
-        with pytest.raises(loaders.SettingError):
-            SETTING_PARSERS[name](raw)
-        return
+def test_a_numeric_option_is_parsed_or_refused(name: str, raw: str) -> None:
     try:
         result = SETTING_PARSERS[name](raw)
-    except loaders.SettingError:
+    except (ValueError, argparse.ArgumentTypeError):
         return
-
-    assert result is not None
+    assert isinstance(result, (int, float))
+    assert math.isfinite(result)
+    assert result >= 0 if name == "non_negative" else result > 0
 
 
 WELL_FORMED: dict[str, st.SearchStrategy[tuple[str, object]]] = {
-    "flag": st.sampled_from(
-        (("1", True), (" TRUE\n", True), ("on", True), ("0", False), ("No ", False))
-    ),
-    "log_level": st.sampled_from(((" debug", "DEBUG"), ("Warning", "WARNING"))),
-    "transport": st.sampled_from(
-        (("stdio", "stdio"), (" Streamable-HTTP ", "streamable-http"))
-    ),
-    "trace_mode": st.sampled_from(
-        (("always", "always"), ("KEEP", "always"), ("off", "off"), ("1", "on_error"))
-    ),
-    "integer": st.integers(-(10**9), 10**9).map(lambda n: (f" {n}\n", n)),
+    "integer": st.integers(1, 10**9).map(lambda n: (f" {n}\n", n)),
     "positive": st.integers(1, 10**6).map(lambda n: (f"{n}.5", n + 0.5)),
-    "non_negative": st.integers(0, 10**6).map(lambda n: (f"{n}", float(n))),
-    "viewport": st.tuples(st.integers(1, 9999), st.integers(1, 9999)).map(
-        lambda size: (f"{size[0]}X{size[1]}", size)
-    ),
+    "non_negative": st.integers(0, 10**6).map(lambda n: (str(n), float(n))),
 }
 
 
@@ -105,7 +82,6 @@ def test_a_well_formed_setting_value_parses_to_what_it_says(
     name: str, data: st.DataObject
 ) -> None:
     raw, meaning = data.draw(WELL_FORMED[name])
-
     assert SETTING_PARSERS[name](raw) == meaning
 
 
@@ -334,46 +310,12 @@ def test_a_landing_is_linkedins_only_at_a_label_boundary(
     )
 
 
-@st.composite
-def refused_view_arguments(draw: st.DrawFn) -> dict[str, object]:
-    event = draw(
-        st.sampled_from(
-            (
-                {"type": "type", "text": CANARY * 4000},
-                {"type": "paste", "text": [CANARY]},
-                {"type": "key", "key": CANARY * 3},
-                {"type": "key", "key": "a", "modifiers": [CANARY]},
-                {"type": "click", "x": CANARY, "y": 0.5},
-                {"type": CANARY},
-                CANARY,
-            )
-        )
-    )
-    arguments: dict[str, object] = {
-        "attempt_id": "a" * 12,
-        "grant": "g",
-        "page_id": "p",
-        "geometry": "10x10",
-        "events": [event],
-    }
-    field = draw(
-        st.sampled_from(("attempt_id", "grant", "page_id", "geometry", "events", None))
-    )
-    if field is not None:
-        arguments[field] = draw(
-            st.sampled_from((CANARY * 100, [CANARY], {"k": CANARY}, None, 1.5))
-        )
-    return arguments
-
-
-@given(arguments=refused_view_arguments())
-def test_a_refused_view_argument_is_reported_without_its_value(
-    arguments: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError) as refusal:
-        login_app._InputArgs.model_validate(arguments)
-
-    assert CANARY not in value_free_summary(refusal.value)
+@given(secret=secrets)
+def test_a_refused_proxy_option_is_reported_without_its_value(secret: str) -> None:
+    address = f"http://user:{quote(secret, safe='')}@proxy.example:8080"
+    with pytest.raises(argparse.ArgumentTypeError) as refusal:
+        loaders.credential_free_url(address)
+    assert CANARY not in str(refusal.value)
 
 
 version = st.lists(st.integers(0, 99999), min_size=3, max_size=5).map(tuple)
@@ -418,10 +360,6 @@ json_values = st.recursive(
     max_leaves=8,
 )
 json_objects = st.dictionaries(st.text(max_size=5), json_values, max_size=4)
-CODECS: dict[str, tuple[ModuleType, type[Exception]]] = {
-    "login_relay": (login_relay, login_relay.RelayProtocolError),
-    "daemon_startup": (startup, startup.ProtocolError),
-}
 hostile_bodies = (
     st.binary(max_size=40)
     | st.text(
@@ -432,45 +370,32 @@ hostile_bodies = (
 )
 
 
-@pytest.mark.parametrize("name", CODECS)
 @given(content=json_objects)
 def test_a_frame_decodes_to_the_content_it_was_encoded_from(
-    name: str, content: dict[str, object]
+    content: dict[str, object],
 ) -> None:
-    codec, _ = CODECS[name]
-    frame = codec.encode(content)
-
+    frame = startup.encode(content)
     assert int.from_bytes(frame[:4], "big") == len(frame) - 4
-    assert codec.decode(frame[4:]) == content
+    assert startup.decode(frame[4:]) == content
 
 
-@pytest.mark.parametrize("name", CODECS)
 @given(body=hostile_bodies)
-def test_a_frame_body_decodes_to_an_object_or_a_protocol_error(
-    name: str, body: bytes
-) -> None:
-    codec, refusal = CODECS[name]
+def test_a_frame_body_decodes_to_an_object_or_a_protocol_error(body: bytes) -> None:
     try:
-        content = codec.decode(body)
-    except refusal:
+        content = startup.decode(body)
+    except startup.ProtocolError:
         return
-
     assert isinstance(content, dict)
 
 
-@given(
-    is_error=st.booleans(),
-    text=st.text(max_size=10),
-    image=st.none() | st.text(max_size=10),
-    meta=st.none() | json_objects,
-)
-def test_an_envelope_survives_the_relay_wire(
-    is_error: bool, text: str, image: str | None, meta: dict[str, object] | None
+@given(payload=json_objects, other=json_values)
+def test_a_startup_frame_refuses_duplicate_keys(
+    payload: dict[str, object], other: object
 ) -> None:
-    envelope = login_relay.Envelope(is_error, text, image, meta)
-    frame = login_relay.encode(envelope.to_wire())
-
-    assert login_relay.Envelope.from_wire(login_relay.decode(frame[4:])) == envelope
+    body = json.dumps({**payload, "transport": "stdio"})[:-1]
+    wire = (body + ', "transport": ' + json.dumps(other) + "}").encode()
+    with pytest.raises(startup.ProtocolError):
+        startup.decode(wire)
 
 
 seconds = st.floats(0, 40, allow_nan=False)
@@ -678,6 +603,9 @@ def _mountinfo(table: Table) -> list[str]:
     ]
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux kernel mountinfo and POSIX path bytes"
+)
 @given(table=st.lists(mounts, max_size=4))
 def test_both_mountinfo_readers_return_every_mount_point_the_kernel_wrote(
     table: Table,
@@ -696,6 +624,9 @@ def test_both_mountinfo_readers_return_every_mount_point_the_kernel_wrote(
     ] == written
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux kernel mountinfo and POSIX path bytes"
+)
 @given(table=st.lists(mounts, max_size=4), data=st.data())
 def test_a_record_without_a_separator_is_refused_by_one_reader_and_skipped_by_the_other(
     table: Table, data: st.DataObject

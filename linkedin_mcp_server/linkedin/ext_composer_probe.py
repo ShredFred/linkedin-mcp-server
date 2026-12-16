@@ -143,34 +143,35 @@ _MARK_EDITOR_JS = r"""() => {
           label: hits[0].getAttribute('aria-label') || ''};
 }"""
 
-# Everything that could be the suggestion list: ARIA listboxes, options,
-# anything whose class/id/componentkey says typeahead or mention, plus loading
-# indicators. Attributes are reported in full (bounded), because the anchor
-# we need -- profile URL, URN, entity type -- may sit on any of them.
+# Report only semantic suggestion elements and bounded identity evidence.
+# Do not export draft text, arbitrary attributes, or markup in snapshots.
 _TYPEAHEAD_REPORT_JS = r"""() => {
   const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const attrs = el => Object.fromEntries([...el.attributes]
-      .filter(a => a.name !== 'style' && a.name !== 'd')
-      .map(a => [a.name, String(a.value).slice(0, 160)]));
-  const deep = el => [el, ...el.querySelectorAll('*')]
-      .filter(e => [...e.attributes].some(a => /href|urn|entity|data-|aria-label|componentkey|src/.test(a.name)))
-      .slice(0, 25).map(e => ({tag: e.tagName.toLowerCase(), attrs: attrs(e)}));
-  const pick = '[role="listbox"], [role="option"], [class*="typeahead" i], [id*="typeahead" i],'
-             + ' [class*="mention" i], [componentkey*="typeahead" i], [componentkey*="mention" i],'
-             + ' [aria-busy="true"], [role="progressbar"], [aria-live]';
-  const containers = [...document.querySelectorAll(pick)].filter(visible).slice(0, 40).map(el => ({
-    tag: el.tagName.toLowerCase(), attrs: attrs(el),
-    lines: (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12),
+  const identity = el => {
+    const out = {};
+    for (const name of ['data-entity-urn', 'data-entity-id']) {
+      const value = el.getAttribute(name) || '';
+      if (/^(?:urn:li:[A-Za-z_]+:)?[A-Za-z0-9_-]{1,120}$/.test(value)) out[name] = value;
+    }
+    const href = el.getAttribute('href') || '';
+    if (/^\/(?:in|company)\/[A-Za-z0-9%_.-]{1,120}\/?$/.test(href)) out.href = href;
+    return out;
+  };
+  const report = el => ({
+    role: el.getAttribute('role'),
+    busy: el.getAttribute('aria-busy') === 'true',
+    selected: el.getAttribute('aria-selected') === 'true',
     in_dialog: !!el.closest('[role="dialog"], dialog'),
-  }));
-  const options = [...document.querySelectorAll('[role="option"]')].filter(visible).slice(0, 12)
-      .map(o => ({lines: (o.innerText || '').split('\n').map(s => s.trim()).filter(Boolean),
-                  attrs: attrs(o), parts: deep(o),
-                  html: o.outerHTML.slice(0, 2500)}));
-  const editor = document.querySelector('[data-ext-probe-editor]');
-  return {containers, options,
-          active: document.activeElement ? attrs(document.activeElement) : null,
-          editor_html: editor ? editor.innerHTML.slice(0, 1500) : null};
+  });
+  const containers = [...document.querySelectorAll('[role="listbox"]')].filter(visible)
+      .slice(0, 40).map(report);
+  const options = [...document.querySelectorAll('[role="option"]')].filter(visible)
+      .slice(0, 12).map(el => ({
+        ...report(el),
+        identities: [el, ...el.querySelectorAll('[data-entity-urn], [data-entity-id], a[href]')]
+            .slice(0, 25).map(identity).filter(e => Object.keys(e).length),
+      }));
+  return {containers, options, editor_present: !!document.querySelector('[data-ext-probe-editor]')};
 }"""
 
 # Tag one suggestion by position, for the measurement of the entity it

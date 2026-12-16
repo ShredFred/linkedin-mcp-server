@@ -397,10 +397,6 @@ _SENT_OPTION: tuple[Any, ...] = (
         '[role="menuitem"], [role="option"], [role="menuitemradio"]',
         r"^\s*(Gesendet|Gesendete Nachrichten|Sent|Sent messages)\s*$",
     ),
-    (
-        ".artdeco-dropdown__content li, .artdeco-dropdown__content button",
-        r"^\s*(Gesendet|Gesendete Nachrichten|Sent|Sent messages)\s*$",
-    ),
 )
 
 
@@ -1301,7 +1297,7 @@ class ExtInmail(ExtActions):
     async def _edit(
         self, url: str, message: dict[str, Any], new_text: str, *, confirm: bool
     ) -> dict[str, Any]:
-        if message.get("own") is False:
+        if message.get("own") is not True:
             return {"status": "not_own_message", "edited": False}
         menu = await self._open_menu(message["index"])
         if not menu:

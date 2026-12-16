@@ -1,0 +1,2 @@
+tests/fixtures/policy-traces/v1/*.json text eol=lf
+docs/linkedin-architecture.md text eol=lf

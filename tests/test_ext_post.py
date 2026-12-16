@@ -24,6 +24,8 @@ from linkedin_mcp_server.linkedin.ext_post import ExtPostComposer
 
 
 class FakePage:
+    draft_chars: int
+
     def __init__(
         self,
         *,

@@ -157,12 +157,25 @@ class TestEditFallbacks:
         assert out["status"] == "save_button_unavailable"
         assert ed._page.clicks[-1] == "button.msg-edit-form__dismiss-button"
 
-    def test_foreign_message_refused_before_any_click(self):
-        import asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
+    @pytest.mark.parametrize(
+        "ownership", [{}, {"own": False}, {"own": None}, {"own": 1}, {"own": "yes"}]
+    )
+    async def test_unproven_message_refused_without_browser_interaction(
+        self, confirm, ownership
+    ):
+        from unittest.mock import AsyncMock
 
         ed = _editor(dict(_BASE))
-        out = asyncio.run(ed.edit("u", {**_MSG, "own": False}, "neu", confirm=True))
-        assert out["status"] == "not_own_message"
+        open_menu = AsyncMock(
+            side_effect=AssertionError("must not interact with browser")
+        )
+        ed._open_menu = open_menu
+        out = await ed.edit(
+            "u", {"index": 0, "text": "alt", **ownership}, "neu", confirm=confirm
+        )
+        assert out == {"status": "not_own_message", "edited": False}
+        open_menu.assert_not_awaited()
         assert ed._page.clicks == []
 
 

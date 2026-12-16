@@ -76,12 +76,16 @@ async def test_slug_redirect_to_another_slug_still_refused(mock_page) -> None:
     assert result["status"] == "recipient_resolution_failed"
 
 
-class _Ledger:
+class _Ledger(outreach.Ledger):
     def __init__(self) -> None:
-        self.rows: list[dict[str, Any]] = []
+        self._rows: list[dict[str, Any]] = []
 
-    def append(self, row: dict[str, Any]) -> None:
-        self.rows.append(row)
+    def rows(self) -> list[dict[str, Any]]:
+        return list(self._rows)
+
+    def append(self, row: dict[str, Any]) -> dict[str, Any]:
+        self._rows.append(row)
+        return row
 
 
 class _Page:
@@ -155,7 +159,7 @@ async def test_read_back_uses_the_senders_thread_id() -> None:
     out = await ext_tools._read_back(ex, ledger, "a1", "max-muster", MESSAGE, sent)
     assert out["status"] == "verified"
     assert out["thread_id"] == "2-abc"
-    assert ledger.rows[-1]["thread"] == "2-abc"
+    assert ledger.rows()[-1]["thread"] == "2-abc"
 
 
 async def test_read_back_decomposed_umlauts_match() -> None:

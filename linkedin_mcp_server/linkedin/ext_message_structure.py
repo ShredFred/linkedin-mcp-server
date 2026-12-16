@@ -244,7 +244,7 @@ def structured_conversation(
             conv = _conversation_urn(node)
             # Exact thread id, never a substring: another conversation whose
             # id merely contains this one must not contribute messages.
-            if not wanted or conversation_thread_id(conv) != wanted:
+            if not conv or not wanted or conversation_thread_id(conv) != wanted:
                 continue
             if conversation is not None and unquote(conv) != unquote(conversation):
                 # Same thread id under another owner: not one conversation.

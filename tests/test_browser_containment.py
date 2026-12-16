@@ -39,11 +39,13 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import pytest
+from fastmcp.exceptions import ToolError
 from patchright.async_api import async_playwright
 
 from linkedin_mcp_server.browser_launch import build_launch_options
 from linkedin_mcp_server.config.schema import BrowserConfig
 from linkedin_mcp_server.core.browser import BrowserManager
+from linkedin_mcp_server.exceptions import BrowserUnavailableError
 from linkedin_mcp_server.process_tree import _MarkerScan, _scan_marked_posix_processes
 
 #: How many inconclusive marker scans one side of the gate may see before it
@@ -610,9 +612,23 @@ async def test_a_browser_that_stopped_is_drained_and_started_again(
         else:
             assert not _alive(root), "Chromium survived the kill"
 
-        # Fork extension (get_or_create_browser): the getter drains the dead
-        # browser and starts a fresh one inside the same call, instead of
-        # rejecting it with BrowserUnavailableError and asking for a retry.
+        if fault == "page-crashed":
+            # The renderer crash event can leave the page open and Chromium
+            # connected. The readiness check drains that session, but deliberately
+            # refuses to continue the tool call or start another browser in it.
+            with pytest.raises(
+                ToolError, match="The browser stopped unexpectedly"
+            ) as error:
+                await call()
+            assert isinstance(error.value.__cause__, BrowserUnavailableError)
+            assert len(launched) == 1
+            assert drv._browser is None
+            assert not lease.browser_open
+            assert not _alive(root)
+            _assert_nothing_of_it_runs(first)
+        # A separate call after a renderer-crash refusal can start fresh.
+        # For a closed or disconnected page the getter already does that
+        # before returning an extractor to the first caller.
         await call()
 
         assert not _alive(root)

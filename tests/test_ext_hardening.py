@@ -558,10 +558,13 @@ class _Sender:
         }
 
     async def get_conversation(self, **kw):
+        if kw.get("linkedin_username") and not self.sends:
+            return {"status": "no_conversation"}
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+                    "text": "Hallo Dieter",
                 }
             ],
             "sections": {"conversation": "Hallo Dieter"},
@@ -584,6 +587,47 @@ def test_parallel_message_sends_once(monkeypatch):
     assert sorted(o["status"] for o in outs) == ["duplicate", "verified"]
     assert len(_attempted("message")) == 1
     assert ex.sends == 1
+
+
+@pytest.mark.parametrize(
+    "dispatch, expected", [(False, "not_sent"), (True, "unknown"), (None, "unknown")]
+)
+def test_send_failure_blocks_retry_unless_pre_click_is_proven(
+    monkeypatch, dispatch, expected
+):
+    class SendFailure(_Sender):
+        def __init__(self):
+            super().__init__()
+            self.message_submit_dispatched = dispatch
+
+        async def send_message(self, username, message, confirm_send):
+            self.sends += 1
+            raise RuntimeError("synthetic transport failure")
+
+    ex = SendFailure()
+    _register(monkeypatch, ex)
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="synthetic transport failure"):
+        _call(
+            "send_message",
+            {
+                "linkedin_username": "dieter",
+                "message": "Hallo Dieter",
+                "confirm_send": True,
+            },
+            extractor=ex,
+            monkeypatch=monkeypatch,
+        )
+    assert ex.sends == 1
+    ledger = outreach.Ledger.default()
+    final = [
+        row for row in ledger.latest_by_attempt().values() if row["kind"] == "message"
+    ]
+    assert [row["status"] for row in final] == [expected]
+    assert bool(
+        ledger.already_contacted("message", "dieter", outreach.text_sha("Hallo Dieter"))
+    ) == (expected == "unknown")
 
 
 class _Connector:
@@ -627,9 +671,11 @@ class _InboxGuess:
 
     def __init__(self, partner):
         self.partner = partner
+        self.sent = False
         self.ext_session = type("S", (), {"page": None})()
 
     async def send_message(self, username, message, confirm_send):
+        self.sent = True
         return {
             "sent": True,
             "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
@@ -641,12 +687,15 @@ class _InboxGuess:
         return {"references": {"inbox": [{"kind": "conversation", "url": thread}]}}
 
     async def get_conversation(self, thread_id=None, linkedin_username=None):
+        if linkedin_username and not self.sent:
+            return {"status": "no_conversation"}
         if linkedin_username:
             raise RuntimeError("lookup by name failed")
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+                    "text": "Hallo Bernd, wie geht es?",
                 }
             ],
             "sections": {

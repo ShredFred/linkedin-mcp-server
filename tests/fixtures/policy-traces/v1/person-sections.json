@@ -114,14 +114,14 @@
       "call": "read_person",
       "kind": "wait_for_function",
       "operation": "profile_message_target_ready",
-      "program_digest": "6fdb93099596",
+      "program_digest": "f47dd1a814d9",
       "timeout_ms": 1000
     },
     {
       "call": "read_person",
       "kind": "evaluate",
       "operation": "profile_message_target",
-      "program_digest": "c6dd6ce777dc"
+      "program_digest": "ea5ac0dbefcd"
     },
     {
       "call": "read_person",

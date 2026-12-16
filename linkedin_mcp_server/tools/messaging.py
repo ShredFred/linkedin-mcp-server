@@ -32,7 +32,9 @@ from linkedin_mcp_server.linkedin.identifiers import (
 logger = logging.getLogger(__name__)
 
 
-def no_conversation_result(linkedin_username: str | None, message: str) -> dict[str, Any]:
+def no_conversation_result(
+    linkedin_username: str | None, message: str
+) -> dict[str, Any]:
     """Structured answer for a participant with no conversation thread."""
     return {
         "status": "no_conversation",

@@ -250,7 +250,8 @@ def test_campaign_batch_cancel_keeps_earlier_rows(monkeypatch):
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)", "text": message_block()
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
+                    "text": message_block(),
                 }
             ],
             "sections": {"c": message_block()},
@@ -421,13 +422,30 @@ def test_withdraw(monkeypatch, phase):
 
 
 @pytest.mark.parametrize(
-    "phase,want", [("a", "not_sent"), ("b", "unknown"), ("c", "unknown")]
+    "phase,want",
+    [
+        ("a", "not_sent"),
+        ("b", "unknown"),
+        ("c", "unknown"),
+        ("missing", "unknown"),
+        ("unreadable", "unknown"),
+        ("zero", "unknown"),
+        ("null", "unknown"),
+    ],
 )
 def test_send_inmail(monkeypatch, phase, want):
     import linkedin_mcp_server.tools.ext_inmail as mi
 
     class Reader:
-        clicked = False
+        _clicked = False
+
+        @property
+        def clicked(self):
+            if phase == "missing":
+                raise AttributeError("no marker")
+            if phase == "unreadable":
+                raise ValueError("unreadable marker")
+            return self._clicked
 
         async def inmail_target(self, username):
             return {"status": "ok", "name": "Anna Muster"}
@@ -435,7 +453,7 @@ def test_send_inmail(monkeypatch, phase, want):
         async def inmail(
             self, target, subject, body, confirm, allow_open_profile=False
         ):
-            self.clicked = phase != "a"
+            self._clicked = {"zero": 0, "null": None}.get(phase, phase != "a")
             raise asyncio.CancelledError()
 
     monkeypatch.setattr(mi, "_reader", lambda ex: Reader())
@@ -453,13 +471,30 @@ def test_send_inmail(monkeypatch, phase, want):
 
 
 @pytest.mark.parametrize(
-    "phase,want", [("a", "not_sent"), ("b", "unknown"), ("c", "unknown")]
+    "phase,want",
+    [
+        ("a", "not_sent"),
+        ("b", "unknown"),
+        ("c", "unknown"),
+        ("missing", "unknown"),
+        ("unreadable", "unknown"),
+        ("zero", "unknown"),
+        ("null", "unknown"),
+    ],
 )
 def test_edit_sent_message(monkeypatch, phase, want):
     import linkedin_mcp_server.tools.ext_inmail as mi
 
     class Reader:
-        clicked = False
+        _clicked = False
+
+        @property
+        def clicked(self):
+            if phase == "missing":
+                raise AttributeError("no marker")
+            if phase == "unreadable":
+                raise ValueError("unreadable marker")
+            return self._clicked
 
         async def thread_messages(self, url):
             return {
@@ -468,7 +503,7 @@ def test_edit_sent_message(monkeypatch, phase, want):
             }
 
         async def edit(self, url, message, new_text, confirm):
-            self.clicked = phase != "a"
+            self._clicked = {"zero": 0, "null": None}.get(phase, phase != "a")
             raise asyncio.CancelledError()
 
     monkeypatch.setattr(mi, "_reader", lambda ex: Reader())

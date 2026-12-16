@@ -398,7 +398,11 @@ async def test_a_browser_killed_under_a_living_driver_is_an_unexpected_end(tmp_p
                     # The sampler polls; stopping it before its next sample saw
                     # the root gone left gone_ms unset (seen on Windows).
                     await _until(
-                        lambda: (root() or {}).get("gone_ms") is not None,
+                        lambda: any(
+                            row["pid"] == found["pid"]
+                            and row.get("gone_ms") is not None
+                            for row in _roots(lifetimes.document)
+                        ),
                         15,
                         "the sampler never saw the browser root end",
                     )

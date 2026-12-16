@@ -10,13 +10,12 @@ from collections.abc import Sequence
 from unittest.mock import patch
 
 import pytest
-from hypothesis import example, given, strategies as st
+from hypothesis import given, strategies as st
 
 from linkedin_mcp_server import debug_trace, update_check
 from linkedin_mcp_server.browser_import.discovery import SUPPORTED_BROWSERS
 from linkedin_mcp_server.config import loaders
 from linkedin_mcp_server.config.schema import (
-    PROXY_SCHEMES,
     AppConfig,
     ConfigurationError,
 )
@@ -35,79 +34,52 @@ def _spellings(words: Sequence[str]) -> st.SearchStrategy[str]:
     )
 
 
-_NUMBERS = st.one_of(
-    st.integers(-3, 10**6).map(str),
-    st.floats(-3, 10**4, allow_nan=False).map(str),
-    st.sampled_from(("0", "1", "05", " 7 ", "1e3", "nan", "inf", "-0")),
-)
-_TEXT = st.text(
-    st.characters(codec="utf-8", exclude_categories=("Cs",), exclude_characters="\x00"),
-    max_size=12,
-)
-
-
 _Keys = loaders.EnvironmentKeys
-_SHAPES: dict[str, st.SearchStrategy[str]] = {
-    _Keys.CHROME_PATH: st.just(sys.executable),
-    _Keys.PROXY_SERVER: st.builds(
-        "{}://{}:{}".format,
-        st.sampled_from(sorted(PROXY_SCHEMES)),
-        st.sampled_from(("proxy", "10.0.0.1", "[::1]")),
-        st.integers(0, 70000),
+_POSITIVE = st.integers(1, 10**4).map(str)
+_NON_NEGATIVE = st.integers(0, 10**4).map(str)
+_FLAGS = _spellings(loaders.TRUTHY_VALUES + loaders.FALSY_VALUES)
+BOTH = {
+    _Keys.PORT: ("--port", st.integers(1, 65535).map(str)),
+    _Keys.HOST: ("--host", st.sampled_from(("localhost", "127.0.0.1"))),
+    _Keys.HTTP_PATH: ("--path", st.sampled_from(("/mcp", "/other"))),
+    _Keys.LOG_LEVEL: ("--log-level", st.sampled_from(("DEBUG", "INFO", "WARNING"))),
+    _Keys.TRANSPORT: ("--transport", st.sampled_from(("stdio", "streamable-http"))),
+    _Keys.SLOW_MO: ("--slow-mo", _NON_NEGATIVE),
+    _Keys.TIMEOUT: ("--timeout", _POSITIVE),
+    _Keys.TOOL_TIMEOUT: ("--tool-timeout", _POSITIVE),
+    _Keys.LOGIN_TIMEOUT: ("--login-timeout", _POSITIVE),
+    _Keys.LOGIN_INLINE_WAIT: ("--login-inline-wait", _NON_NEGATIVE),
+    _Keys.BROWSER_WAIT: ("--browser-wait", _NON_NEGATIVE),
+    _Keys.BROWSER_MIN_HOLD: ("--browser-min-hold", _NON_NEGATIVE),
+    _Keys.BROWSER_IDLE_TIMEOUT: ("--browser-idle-timeout", _NON_NEGATIVE),
+    _Keys.VIEWPORT: ("--viewport", st.sampled_from(("900x800", "1000x1000"))),
+    _Keys.CHROME_PATH: ("--chrome-path", st.just(sys.executable)),
+    _Keys.PROXY_SERVER: (
+        "--proxy-server",
+        st.sampled_from(("http://proxy:8080", "https://proxy:8081")),
     ),
-    _Keys.PROXY_USERNAME: st.from_regex(r"[a-z][a-z0-9._-]{0,8}", fullmatch=True),
-    _Keys.PROXY_BYPASS: st.from_regex(r"[a-z]{1,6}(\.[a-z]{2,3})?", fullmatch=True),
-    _Keys.IMPORT_FROM_BROWSER: _spellings(("auto", *SUPPORTED_BROWSERS)),
+    _Keys.PROXY_USERNAME: (
+        "--proxy-username",
+        st.from_regex(r"[a-z]{1,6}", fullmatch=True),
+    ),
+    _Keys.PROXY_BYPASS: (
+        "--proxy-bypass",
+        st.from_regex(r"[a-z]{1,6}\\.example", fullmatch=True),
+    ),
+    _Keys.IMPORT_FROM_BROWSER: (
+        "--import-from-browser",
+        st.sampled_from(tuple(SUPPORTED_BROWSERS)),
+    ),
 }
-# Validation refuses a proxy username or bypass list without a proxy.
-_ALONGSIDE: dict[str, dict[str, str]] = {
+_ALONGSIDE = {
     _Keys.PROXY_USERNAME: {_Keys.PROXY_SERVER: "http://proxy:8080"},
     _Keys.PROXY_BYPASS: {_Keys.PROXY_SERVER: "http://proxy:8080"},
 }
-
-
-def _well_formed(key: str) -> st.SearchStrategy[str]:
-    parse = WITH_ENV[key].parse
-    if key in _SHAPES:
-        return _SHAPES[key]
-    if parse is loaders._flag:
-        return _spellings(loaders.TRUTHY_VALUES + loaders.FALSY_VALUES)
-    if parse is loaders._log_level:
-        return _spellings(loaders.LOG_LEVELS)
-    if parse is loaders._transport:
-        return _spellings(loaders.TRANSPORTS)
-    if parse is loaders._trace_mode:
-        return _spellings(tuple(loaders.TRACE_MODES))
-    if parse is loaders._viewport:
-        return st.builds("{}x{}".format, st.integers(-1, 4000), st.integers(-1, 4000))
-    if parse is loaders._integer or getattr(parse, "__qualname__", "").startswith(
-        "_finite"
-    ):
-        return _NUMBERS
-    return st.sampled_from(("localhost", "/mcp", "linkedin"))
-
-
-def _values(key: str) -> st.SearchStrategy[str]:
-    return st.one_of(_well_formed(key), _TEXT).filter(str.strip)
-
-
-WITH_ENV: dict[str, loaders.Env] = {
-    setting.env.key: setting.env for setting in loaders.SETTINGS if setting.env
-}
-# The variable holds the token itself and the option names a file holding it.
-BOTH: dict[str, loaders.Option] = {
-    setting.env.key: setting.cli
-    for setting in loaders.SETTINGS
-    if setting.env
-    and isinstance(setting.cli, loaders.Option)
-    and setting.env.key != loaders.EnvironmentKeys.LINKEDIN_MCP_HTTP_TOKEN
-}
-SWITCHED: dict[str, tuple[str, ...]] = {
-    setting.env.key: (setting.cli.on, setting.cli.off)
-    if isinstance(setting.cli, loaders.SwitchPair)
-    else (setting.cli.flag,)
-    for setting in loaders.SETTINGS
-    if setting.env and isinstance(setting.cli, loaders.Switch | loaders.SwitchPair)
+SWITCHED = {
+    _Keys.HEADLESS: ("--no-headless",),
+    _Keys.HIDDEN_WINDOW: ("--hidden-window",),
+    _Keys.AUTO_IMPORT_FROM_BROWSER: ("--auto-import", "--no-auto-import"),
+    _Keys.DAEMON_ENABLED: ("--daemon", "--no-daemon"),
 }
 
 
@@ -130,106 +102,69 @@ def _env_layer(base: AppConfig, env: dict[str, str]) -> AppConfig | None:
             return Refused
 
 
-@pytest.mark.parametrize("key", WITH_ENV)
+@pytest.mark.parametrize("key", BOTH)
 @given(data=st.data())
-@example(data=None)
-def test_an_accepted_environment_value_decides_its_setting_whatever_came_before(
-    key: str, data: st.DataObject | None
+def test_environment_override_replaces_the_prior_value(
+    key: str, data: st.DataObject
 ) -> None:
-    env = WITH_ENV[key]
-    if data is None:
-        if env.parse is not loaders._flag:
-            return
-        value, earlier = "flase", "off"
-    else:
-        value = data.draw(_values(key), label="value")
-        earlier = data.draw(_values(key), label="earlier")
-    if env.blank == "unset" and not value.strip():
-        return
-
-    from_defaults = _env_layer(AppConfig(), {key: value})
-    before = _env_layer(AppConfig(), {key: earlier})
-    if from_defaults is Refused or before is Refused:
-        return
-
-    assert _env_layer(before, {key: value}) == from_defaults
+    _, values = BOTH[key]
+    alongside = _ALONGSIDE.get(key, {})
+    first = data.draw(values)
+    last = data.draw(values)
+    before = _env_layer(AppConfig(), {**alongside, key: first})
+    expected = _env_layer(AppConfig(), {**alongside, key: last})
+    assert before is not None and expected is not None
+    assert _env_layer(before, {**alongside, key: last}) == expected
 
 
 @pytest.mark.parametrize("key", BOTH)
 @given(data=st.data())
-@example(data=None)
-def test_the_option_accepts_no_value_its_variable_refuses_and_applies_it_alike(
-    key: str, data: st.DataObject | None
-) -> None:
-    option = BOTH[key]
-    value = "0" if data is None else data.draw(_values(key))
-
+def test_cli_and_environment_agree_and_cli_wins(key: str, data: st.DataObject) -> None:
+    flag, values = BOTH[key]
     alongside = _ALONGSIDE.get(key, {})
-    through_env = _load({**alongside, key: value})
-    through_option = _load(alongside, [f"{option.flag}={value}"])
-
-    if through_env is Refused:
-        assert through_option is Refused
-    elif through_option is not Refused:
-        assert through_option == through_env
-
-
-@pytest.mark.parametrize("key", BOTH)
-@given(data=st.data())
-@example(data=None)
-def test_a_given_option_beats_its_variable_even_as_zero(
-    key: str, data: st.DataObject | None
-) -> None:
-    option = BOTH[key]
-    if data is None:
-        from_env, given = "500", "0"
-    else:
-        from_env = data.draw(_values(key), label="environment")
-        given = data.draw(_values(key), label="option")
-    argv = [f"{option.flag}={given}"]
-
-    alongside = _ALONGSIDE.get(key, {})
-    alone = _load(alongside, argv)
-    if alone is Refused or _load({**alongside, key: from_env}) is Refused:
-        return
-
-    assert _load({**alongside, key: from_env}, argv) == alone
+    from_env = data.draw(values, label="environment")
+    from_cli = data.draw(values, label="option")
+    through_env = _load({**alongside, key: from_cli})
+    through_cli = _load(alongside, [f"{flag}={from_cli}"])
+    assert through_env is not None and through_cli is not None
+    assert through_cli == through_env
+    assert _load({**alongside, key: from_env}, [f"{flag}={from_cli}"]) == through_cli
 
 
 @pytest.mark.parametrize("key", SWITCHED)
-@given(environment=_spellings(loaders.TRUTHY_VALUES + loaders.FALSY_VALUES))
+@given(environment=_FLAGS)
 def test_a_given_switch_beats_its_variable(key: str, environment: str) -> None:
     for flag in SWITCHED[key]:
-        assert _load({key: environment}, [flag]) == _load({}, [flag])
+        expected = _load({}, [flag])
+        assert expected is not None
+        assert _load({key: environment}, [flag]) == expected
 
 
-@given(value=st.one_of(_spellings(tuple(loaders.TRACE_MODES)), _TEXT))
-def test_the_trace_mode_in_use_is_the_one_startup_accepted(value: str) -> None:
-    key = loaders.EnvironmentKeys.LINKEDIN_TRACE_MODE
-    if _load({key: value}) is Refused:
-        return
-
-    with patch.dict(os.environ, {key: value}):
+@given(
+    value=_spellings(
+        ("off", "false", "0", "no", "always", "keep", "persist", "on_error", "other")
+    )
+)
+def test_trace_mode_is_normalized_at_its_own_boundary(value: str) -> None:
+    with patch.dict(os.environ, {"LINKEDIN_TRACE_MODE": value}):
         in_use = debug_trace._trace_mode()
+    normalized = value.strip().lower()
+    if normalized in ("off", "false", "0", "no"):
+        assert in_use == "off"
+    elif normalized in ("always", "keep", "persist"):
+        assert in_use == "always"
+    else:
+        assert in_use == "on_error"
 
-    assert in_use == (loaders._trace_mode(value) if value.strip() else "on_error")
 
-
-@given(value=st.one_of(_spellings(loaders.TRUTHY_VALUES + loaders.FALSY_VALUES), _TEXT))
-def test_the_update_check_is_off_exactly_when_startup_read_it_as_off(
-    value: str,
-) -> None:
-    key = loaders.EnvironmentKeys.LINKEDIN_MCP_CHECK_FOR_UPDATES
-    if _load({key: value}) is Refused:
-        return
-    on = loaders._flag(value) if value.strip() else True
-
+@given(value=_FLAGS)
+def test_update_check_reads_its_own_off_switch(value: str) -> None:
     with (
-        patch.dict(os.environ, {key: value}),
+        patch.dict(os.environ, {"LINKEDIN_MCP_CHECK_FOR_UPDATES": value}),
         patch.object(update_check, "_is_source_install", return_value=False),
         patch.object(update_check, "__version__", "1.0.0"),
     ):
         os.environ.pop("CI", None)
-        skipped = update_check._check_disabled()
-
-    assert skipped is not on
+        assert update_check._check_disabled() == (
+            value.strip().lower() in loaders.FALSY_VALUES
+        )

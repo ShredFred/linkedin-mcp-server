@@ -193,6 +193,7 @@ def register_ext_inmail_tools(
         _before_deadline,
         _book_attempt,
         _book_deadline,
+        _marker_set,
         _DeadlineHit,
         _GuardedMcp,
         _pace,
@@ -437,7 +438,7 @@ def register_ext_inmail_tools(
                 # stand in for the inbox at the next Open Profile send (its
                 # balance_before == 0 stop). A paid send re-reads it afterwards.
                 _balance.update(remaining=None, at=None)
-                extra = (
+                extra: dict[str, Any] = (
                     {"balance_before": balance_before, "defer_credit_check": True}
                     if allow_open_profile
                     else {}
@@ -452,12 +453,14 @@ def register_ext_inmail_tools(
                             allow_open_profile=allow_open_profile,
                             **extra,
                         ),
-                        lambda: getattr(reader, "clicked", True),
+                        lambda: getattr(reader, "clicked", True) is not False,
                     )
                 except BaseException:
                     # Before the send click nothing left: not_sent neither counts
                     # nor blocks. After it the InMail may be out: unknown.
-                    clicked = getattr(reader, "clicked", True)
+                    clicked = _marker_set(
+                        lambda: getattr(reader, "clicked", True) is not False
+                    )
                     ledger.append(
                         {
                             "attempt": attempt,
@@ -709,10 +712,12 @@ def register_ext_inmail_tools(
             try:
                 result = await _before_deadline(
                     lambda: reader.edit(url, message, new_text, confirm=True),
-                    lambda: getattr(reader, "clicked", True),
+                    lambda: getattr(reader, "clicked", True) is not False,
                 )
             except BaseException:
-                clicked = getattr(reader, "clicked", True)
+                clicked = _marker_set(
+                    lambda: getattr(reader, "clicked", True) is not False
+                )
                 ledger.append(
                     {
                         "attempt": attempt,

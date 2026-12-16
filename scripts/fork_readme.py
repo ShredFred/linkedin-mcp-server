@@ -162,7 +162,7 @@ SAFETY_MODEL = [
     "ledger (`signed-in-account.json`), every booking carries it, and another "
     "account's bookings never reduce this one's budget. When `/in/me/` does "
     "not redirect, `get_my_profile` takes the slug from the canonical link or "
-    "the \"Public profile & URL\" box.",
+    'the "Public profile & URL" box.',
     "**Read-back.** Messages, posts, comments, invitations and reposts are read "
     "back from the page; only a confirmed read-back counts as `verified`.",
     "**Unguarded upstream writes are hidden.** The fork's guarded tools take "

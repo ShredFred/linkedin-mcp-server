@@ -434,15 +434,23 @@ def load_exceptions(file: Path) -> list[Registered]:
     entries = tomllib.loads(file.read_text(encoding="utf-8")).get("exception", [])
     fields = {"file", "symbol", "text", "count", "reason"}
     loaded: list[Registered] = []
+    seen: set[tuple[str, str, str]] = set()
     for index, entry in enumerate(entries):
         if set(entry) != fields:
             raise ValueError(
                 f"{file}: exception {index + 1} needs exactly {sorted(fields)}"
             )
-        if not isinstance(entry["count"], int) or entry["count"] < 1:
+        if type(entry["count"]) is not int or entry["count"] < 1:
             raise ValueError(f"{file}: exception {index + 1} needs a count >= 1")
-        if not str(entry["reason"]).strip():
-            raise ValueError(f"{file}: exception {index + 1} needs a reason")
+        for key in ("file", "symbol", "text", "reason"):
+            if not isinstance(entry[key], str) or not entry[key].strip():
+                raise ValueError(f"{file}: exception {index + 1} needs nonempty {key}")
+        key = (entry["file"], entry["symbol"], entry["text"])
+        if key in seen:
+            raise ValueError(
+                f"{file}: exception {index + 1} repeats an existing selector"
+            )
+        seen.add(key)
         loaded.append(
             Registered(
                 entry["file"],

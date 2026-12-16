@@ -41,7 +41,11 @@ def _anonymize(value: str) -> str:
         digest = hashlib.sha256(match.group(2).encode()).hexdigest()[:8]
         return f"{match.group(1)}<{digest}>"
 
-    return re.sub(r"((?:recipient|profileUrn)=(?:urn%3Ali%3Afsd_profile%3A|urn:li:fsd_profile:)?)([A-Za-z0-9_-]+)", repl, value)
+    return re.sub(
+        r"((?:recipient|profileUrn)=(?:urn%3Ali%3Afsd_profile%3A|urn:li:fsd_profile:)?)([A-Za-z0-9_-]+)",
+        repl,
+        value,
+    )
 
 
 async def diagnose(slug: str, raw: bool) -> dict:
@@ -50,7 +54,9 @@ async def diagnose(slug: str, raw: bool) -> dict:
         await ensure_authenticated()
         browser = await get_or_create_browser()
         page = browser.page
-        await page.goto(f"https://www.linkedin.com/in/{slug}/", wait_until="domcontentloaded")
+        await page.goto(
+            f"https://www.linkedin.com/in/{slug}/", wait_until="domcontentloaded"
+        )
         await page.wait_for_selector("main", timeout=15_000)
         await page.wait_for_timeout(6_000)
         result = await page.evaluate(_PROFILE_MESSAGE_TARGET_JS)

@@ -20,10 +20,10 @@ from linkedin_mcp_server.linkedin.feed_payload import (
     append_permalink_references,
     build_feed_references,
 )
-from linkedin_mcp_server.linkedin.identifiers import job_id_from_path
+from linkedin_mcp_server.linkedin.identifiers import normalize_job_id
 from linkedin_mcp_server.linkedin.job_policy import (
     employer_apply_url,
-    parse_posting_title,
+    posting_state,
     reaches_the_public_internet,
     reconcile_search_references,
 )
@@ -38,7 +38,7 @@ from linkedin_mcp_server.linkedin.search_urls import (
     build_job_search_url,
     build_people_search_url,
 )
-from linkedin_mcp_server.linkedin.text import JOB_SEARCH_EN_US
+from linkedin_mcp_server.linkedin.text import JOB_APPLY_EN_US, JOB_SEARCH_EN_US
 from property_strategies import addresses
 
 printable = st.text(st.characters(exclude_categories=("Cs",)), max_size=20)
@@ -177,41 +177,31 @@ def test_a_content_search_facet_is_one_known_token_or_a_refusal(
 
 
 numeric = st.from_regex(r"[0-9]{1,12}", fullmatch=True)
-profile_id = st.from_regex(
-    r"(urn:li:fsd_profile:)?ACoA[A-Za-z0-9_-]{1,12}", fullmatch=True
-)
 
 
 @given(
     location=st.none() | numeric,
     network=st.none() | st.lists(st.sampled_from(("F", "S", "O")), max_size=4),
     current_company=st.none() | numeric,
-    connection_of=st.none() | profile_id,
-    ignored=st.sampled_from(
-        (None, "location", "network", "current_company", "connection_of")
-    ),
+    ignored=st.sampled_from((None, "location", "network", "current_company")),
 )
 def test_a_people_search_facet_holds_the_given_value_or_the_search_is_refused(
     location: str | None,
     network: list[str] | None,
     current_company: str | None,
-    connection_of: str | None,
     ignored: str | None,
 ) -> None:
     if ignored is not None:
         with pytest.raises(FilterValidationError):
             build_people_search_url(
                 "engineer",
-                "Berlin" if ignored == "location" else location,
+                "not-a-known-city-fixture" if ignored == "location" else location,
                 ["F", "X"] if ignored == "network" else network,
                 "SAP" if ignored == "current_company" else current_company,
-                "ada-lovelace" if ignored == "connection_of" else connection_of,
             )
         return
 
-    url = build_people_search_url(
-        "engineer", location, network, current_company, connection_of
-    )
+    url = build_people_search_url("engineer", location, network, current_company)
     facets = {
         key: json.loads(value[0])
         for key, value in _query(url).items()
@@ -221,9 +211,6 @@ def test_a_people_search_facet_holds_the_given_value_or_the_search_is_refused(
         "geoUrn": [location] if location else None,
         "network": network or None,
         "currentCompany": [current_company] if current_company else None,
-        "connectionOf": [connection_of.removeprefix("urn:li:fsd_profile:")]
-        if connection_of
-        else None,
     }
 
     assert facets == {key: value for key, value in expected.items() if value}
@@ -284,26 +271,14 @@ def test_trimming_a_message_removes_its_padding_and_nothing_else(
     assert normalize_message_text(message) == "\n".join(lines)
 
 
-word = st.text(
-    st.characters(exclude_categories=("Cs", "Cc", "Zs", "Zl", "Zp")),
-    min_size=1,
-    max_size=12,
-)
-
-
-@given(
-    card_title=st.lists(word, min_size=1, max_size=4)
-    .map(" | ".join)
-    .filter(lambda title: not title.startswith("(")),
-    company=word,
-    unread=st.sampled_from(("", "(3) ", "(99+) ")),
-)
-def test_a_posting_title_splits_into_the_card_title_and_the_company(
-    card_title: str, company: str, unread: str
-) -> None:
-    title = f"{unread}{card_title} | {company} | LinkedIn"
-
-    assert parse_posting_title(title) == (card_title, company)
+@given(body=st.text(alphabet=string.ascii_letters + " ", max_size=50))
+def test_posting_state_only_trusts_the_section_above_description(body: str) -> None:
+    table = JOB_APPLY_EN_US
+    heading = next(iter(table.description_headings))
+    closed = next(iter(table.closed_lines))
+    assert posting_state(f"{closed}\n{heading}\n{body}", table) == "closed"
+    assert posting_state(f"{heading}\n{closed}\n{body}", table) is None
+    assert posting_state(f"{closed}\n{body}", table) is None
 
 
 @given(count=st.integers(0, 10**12), lower_bound=st.booleans(), plural=st.booleans())
@@ -334,7 +309,7 @@ def test_the_results_rail_decides_which_jobs_a_search_page_references(
     references: list[Reference], rail: list[str]
 ) -> None:
     reconciled = reconcile_search_references(references, rail)
-    jobs = [job_id_from_path(ref["url"]) for ref in reconciled if ref["kind"] == "job"]
+    jobs = [normalize_job_id(ref["url"]) for ref in reconciled if ref["kind"] == "job"]
     others = [ref for ref in reconciled if ref["kind"] != "job"]
 
     assert sorted(job or "" for job in jobs) == sorted(set(rail))
