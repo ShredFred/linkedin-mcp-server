@@ -218,7 +218,9 @@ async def test_facade_connect_forwards_the_optional_note(mock_page):
         result = await extractor.connect_with_person("target", note="context")
 
     assert result is expected
-    connect.assert_awaited_once_with("target", note="context")
+    connect.assert_awaited_once_with(
+        "target", note="context", expected_profile_urn=None
+    )
 
 
 async def test_connection_profile_read_resolves_the_facade_delegate_late(mock_page):
@@ -349,6 +351,7 @@ async def test_facade_search_jobs_forwards_every_filter_in_order(mock_page):
             True,
             "recent",
             17.5,
+            25,
         )
 
     assert result is expected
@@ -363,6 +366,7 @@ async def test_facade_search_jobs_forwards_every_filter_in_order(mock_page):
         True,
         "recent",
         17.5,
+        25,
     )
 
 

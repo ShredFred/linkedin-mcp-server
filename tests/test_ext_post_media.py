@@ -172,7 +172,8 @@ def test_gif_still_takes_last_frame_of_animation(tmp_path):
     still = gif_still(gif)
     assert still is not None and still.name == "00-image-still.png"
     with Image.open(still) as image:
-        assert image.convert("RGB").getpixel((0, 0))[1] > 100
+        pixel = image.convert("RGB").getpixel((0, 0))
+        assert isinstance(pixel, tuple) and pixel[1] > 100
 
     single = tmp_path / "01-image.gif"
     done.save(single)

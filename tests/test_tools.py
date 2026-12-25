@@ -123,13 +123,13 @@ def serve_extractor(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], AsyncMoc
             "job",
             "get_job_details",
             {"job_id": "/feed/"},
-            "job_id is not a LinkedIn id",
+            "job_id must identify one numeric LinkedIn job",
         ),
         (
             "job",
             "get_job_apply_url",
             {"job_id": "/feed/"},
-            "job_id is not a LinkedIn id",
+            "job_id must identify one numeric LinkedIn job",
         ),
         (
             "messaging",
@@ -1419,6 +1419,27 @@ class TestJobTools:
         result = await tool_fn("python", mock_context, location="Remote")
         assert "search_results" in result["sections"]
         assert "pages_visited" not in result
+
+    async def test_search_jobs_passes_on_the_offset_to_resume_from(
+        self, mock_context, serve_extractor
+    ):
+        mock_extractor = _make_mock_extractor(
+            {
+                "url": "https://www.linkedin.com/jobs/search/?keywords=python",
+                "sections": {"search_results": "Job 1"},
+            }
+        )
+
+        from linkedin_mcp_server.tools.job import register_job_tools
+
+        mcp = FastMCP("test")
+        register_job_tools(mcp)
+
+        serve_extractor(mock_extractor)
+        tool_fn = await get_tool_fn(mcp, "search_jobs")
+        await tool_fn("python", mock_context, start=37)
+
+        assert mock_extractor.search_jobs.await_args.kwargs["start"] == 37
 
     async def test_search_jobs_is_bounded_by_the_registered_timeout(
         self, mock_context, serve_extractor

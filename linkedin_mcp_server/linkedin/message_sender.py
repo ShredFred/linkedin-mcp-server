@@ -178,6 +178,24 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
             )
         )
         .find(Boolean);
+    if (section.querySelector('section')) {
+        const profileOf = href => {
+            try {
+                const url = new URL(href, window.location.href);
+                const match = /^\/in\/([^/]+)/.exec(url.pathname);
+                return url.origin === window.location.origin && match
+                    ? decodeURIComponent(match[1])
+                    : null;
+            } catch {
+                return null;
+            }
+        };
+        const link = nameHeading?.closest('a[href]');
+        const linked = link ? profileOf(link.getAttribute('href')) : null;
+        if (!linked || linked !== profileOf(window.location.href)) {
+            return {status: 'unresolved'};
+        }
+    }
     const railBlocks = nameHeading
         ? Array.from(
               section.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')

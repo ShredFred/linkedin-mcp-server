@@ -885,6 +885,7 @@ async def _call_through_a_frontend(backend: Any) -> Any:
         return await client.call_tool("probe_echo", {}, raise_on_error=False)
 
 
+@pytest.mark.usefixtures("offline_update_check")
 class TestTheProbeSpeaksTheHopsVersion:
     """An owner is attached to only if it serves the version every call proposes.
 

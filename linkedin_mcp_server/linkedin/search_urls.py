@@ -221,6 +221,7 @@ def build_people_search_url(
     location: str | None = None,
     network: list[str] | None = None,
     current_company: str | None = None,
+    connection_of: str | None = None,
 ) -> str:
     """Build a LinkedIn people search URL, refusing filters LinkedIn ignores.
 
@@ -246,6 +247,11 @@ def build_people_search_url(
             f'URN via get_company_profile -> references["about"].'
         )
 
+    profile = (
+        connection_of.removeprefix("urn:li:fsd_profile:") if connection_of else None
+    )
+    if profile is not None and not re.fullmatch(r"ACoA[A-Za-z0-9_-]+", profile):
+        raise FilterValidationError("connection_of must be a LinkedIn profile id.")
     geo_ids = resolve_people_geo_ids(location) if location else []
 
     params = f"keywords={quote_plus(keywords)}"
@@ -256,6 +262,8 @@ def build_people_search_url(
     if current_company:
         params += f"&currentCompany={_encode_list_facet([current_company])}"
 
+    if profile:
+        params += f"&connectionOf={_encode_list_facet([profile])}"
     return f"https://www.linkedin.com/search/results/people/?{params}"
 
 

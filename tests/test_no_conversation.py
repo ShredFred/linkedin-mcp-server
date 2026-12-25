@@ -53,7 +53,9 @@ async def _call(mcp):
 async def test_missing_thread_is_structured_status(monkeypatch):
     mcp = _server(
         monkeypatch,
-        ConversationNotFoundError("Could not find a conversation for erika-muster-123."),
+        ConversationNotFoundError(
+            "Could not find a conversation for erika-muster-123."
+        ),
     )
     res = await _call(mcp)
     assert not res.is_error

@@ -189,6 +189,24 @@ RESULTS_PER_LINKEDIN_PAGE = 25
 JOB_SEARCH_PATHS = frozenset({"/jobs/search", "/jobs/search-results"})
 
 
+_UNREAD_PREFIX_RE = re.compile(r"^\(\d+\+?\)\s*")
+
+
+def parse_posting_title(title: str) -> tuple[str, str] | None:
+    """The card title and company named by a job posting's document title.
+
+    None while the title has another shape, such as the bare "LinkedIn" shown
+    before the posting renders.
+    """
+    parts = _UNREAD_PREFIX_RE.sub("", title.strip()).rsplit(" | ", 2)
+    if len(parts) != 3 or parts[2].strip() != "LinkedIn":
+        return None
+    card_title, company = parts[0].strip(), parts[1].strip()
+    if not card_title or not company:
+        return None
+    return card_title, company
+
+
 def route(target: str) -> tuple[str, str]:
     """Host and path, which is what identifies a LinkedIn page.
 

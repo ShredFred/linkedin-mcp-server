@@ -49,6 +49,12 @@ release identity; ordinary MCP updates use the source checkout and locked wrappe
 
 ## Current upstream integration
 
+See the [4.33 integration plan and commit ledger](upstream-integration.md).
+The merge records ancestry even for deferred changes. Check the ledger before
+using a commit range to identify missing features.
+
+## Historical integration
+
 Checked 2026-10-23: upstream v4.28.0, exact commit
 `7a40310c6beb77e7e2cea8c649f3411f96b65f94`. This integration includes five
 upstream commits after the previous sync: authentication-challenge classification,

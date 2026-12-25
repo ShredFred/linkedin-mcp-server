@@ -7,9 +7,11 @@ to handle.
 """
 
 import logging
+from enum import StrEnum
 from typing import NoReturn
 
 from fastmcp.exceptions import ToolError
+from pydantic import ValidationError as PydanticValidationError
 
 from linkedin_mcp_server.core.proxy_errors import (
     redact_proxy_credentials,
@@ -55,6 +57,47 @@ from linkedin_mcp_server.error_diagnostics import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def value_free_summary(cause: PydanticValidationError) -> str:
+    """Report only error kinds. Even an unknown field name can carry user data."""
+    errors = cause.errors(include_url=False, include_input=False, include_context=False)
+    return "Invalid arguments: " + ", ".join(error["type"] for error in errors)
+
+
+class ErrorCode(StrEnum):
+    """Internal classification for errors that carry structured metadata."""
+
+    AUTH_REQUIRED = "auth_required"
+    ACCOUNT_RESTRICTED = "account_restricted"
+    RATE_LIMITED = "rate_limited"
+    NOT_FOUND = "not_found"
+    PAGE_UNREADABLE = "page_unreadable"
+    INVALID_ARGUMENT = "invalid_argument"
+    NETWORK = "network"
+    BROWSER_BUSY = "browser_busy"
+    BROWSER_UNAVAILABLE = "browser_unavailable"
+    OUTCOME_UNKNOWN = "outcome_unknown"
+    INTERNAL = "internal"
+
+
+class CodedToolError(ToolError):
+    """A shaped tool failure that names its :class:`ErrorCode`.
+
+    The code has a default because ``redacted_copy`` rebuilds an exception from
+    its message alone; the pass-through below puts the code back.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        code: ErrorCode = ErrorCode.INTERNAL,
+        *,
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retry_after = retry_after
 
 
 def _raise_tool_error_with_diagnostics(
@@ -174,6 +217,9 @@ def _shape_tool_error(exception: Exception, context: str = "") -> NoReturn:
         safe = redacted_copy(exception)
         if safe is exception:
             raise exception
+        if isinstance(exception, CodedToolError) and isinstance(safe, CodedToolError):
+            safe.code = exception.code
+            safe.retry_after = exception.retry_after
         logger.warning("Redacted an already-shaped tool error%s", ctx)
         raise safe from None
 
@@ -282,8 +328,10 @@ def _shape_tool_error(exception: Exception, context: str = "") -> NoReturn:
     elif isinstance(exception, RateLimitError):
         wait_time = getattr(exception, "suggested_wait_time", 300)
         logger.warning("Rate limit%s: %s (wait=%ds)", ctx, exception, wait_time)
-        raise ToolError(
-            f"Rate limit detected. Wait {wait_time} seconds before trying again."
+        raise CodedToolError(
+            f"Rate limit detected. Wait {wait_time} seconds before trying again.",
+            ErrorCode.RATE_LIMITED,
+            retry_after=wait_time,
         ) from exception
 
     elif isinstance(exception, OffSiteNavigationError):
@@ -295,8 +343,8 @@ def _shape_tool_error(exception: Exception, context: str = "") -> NoReturn:
 
     elif isinstance(exception, ProfileNotFoundError):
         logger.warning("Profile not found%s: %s", ctx, exception)
-        raise ToolError(
-            "Profile not found. Check the profile URL is correct."
+        raise CodedToolError(
+            "Profile not found. Check the profile URL is correct.", ErrorCode.NOT_FOUND
         ) from exception
 
     elif isinstance(exception, ElementNotFoundError):

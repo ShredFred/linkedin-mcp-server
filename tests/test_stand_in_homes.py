@@ -39,3 +39,20 @@ def test_this_session_home_is_under_the_base():
     home = Path(os.environ["HOME"]).resolve()
     root = (conftest._test_homes_base() / str(os.getpid())).resolve()
     assert root in home.parents
+
+
+def test_new_runs_only_prune_finished_workspaces(tmp_path, monkeypatch):
+    tmp_path = tmp_path / "runs"
+    tmp_path.mkdir()
+    monkeypatch.setattr(conftest, "_RUN_TMP_ROOT", str(tmp_path))
+    monkeypatch.setattr(conftest, "_RUN_TMP_KEEP", 2)
+    for i, name in enumerate(("active", "completed", "latest")):
+        root = tmp_path / name
+        root.mkdir()
+        if name != "active":
+            (root / ".finished").touch()
+        os.utime(root, (100 + i, 100 + i))
+
+    conftest._prune_old_runs()
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["active", "latest"]

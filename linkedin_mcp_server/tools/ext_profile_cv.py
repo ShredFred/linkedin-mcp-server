@@ -505,7 +505,7 @@ def register_ext_profile_cv_tools(
         if not delete:
             if not values:
                 return {"status": "nothing_to_change"}
-            probe = (
+            probe: dict[str, Any] = (
                 {section: [dict(values)]}
                 if section in SECTIONS
                 else {section: values.get("about") if section == "about" else values}

@@ -136,8 +136,6 @@ class LinkedInExtractor:
         expected_profile_urn: str | None = None,
     ) -> dict[str, Any]:
         """Send a LinkedIn connection request or accept an incoming one."""
-        if expected_profile_urn is None:
-            return await self._connection.connect_with_person(username, note=note)
         return await self._connection.connect_with_person(
             username, note=note, expected_profile_urn=expected_profile_urn
         )
@@ -203,6 +201,7 @@ class LinkedInExtractor:
         easy_apply: bool = False,
         sort_by: str | None = None,
         tool_timeout: float = DEFAULT_TOOL_TIMEOUT_SECONDS,
+        start: int = 0,
     ) -> dict[str, Any]:
         """Search for jobs with pagination and job ID extraction."""
         return await self._jobs.search_jobs(
@@ -216,6 +215,7 @@ class LinkedInExtractor:
             easy_apply,
             sort_by,
             tool_timeout,
+            start,
         )
 
     async def get_saved_jobs(

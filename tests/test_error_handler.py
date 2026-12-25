@@ -510,3 +510,28 @@ class TestAnAlreadyShapedToolErrorPassesThrough:
 
         # That the pass-through is for ToolError only, and an unknown exception
         # still reaches the catch-all, is `test_reraises_unknown_exception` above.
+
+
+def test_redaction_preserves_rate_limit_metadata_without_the_original_cause(
+    monkeypatch,
+):
+    from linkedin_mcp_server.config.schema import AppConfig
+    from linkedin_mcp_server.error_handler import CodedToolError, ErrorCode
+
+    config = AppConfig()
+    config.browser.proxy_server = "http://gate.example:7000"
+    config.browser.proxy_username = "testaccount"
+    config.browser.proxy_password = "secretvalue"
+    monkeypatch.setattr("linkedin_mcp_server.config.get_config", lambda: config)
+    original = CodedToolError(
+        "retry via http://testaccount:secretvalue@gate.example:7000",
+        ErrorCode.RATE_LIMITED,
+        retry_after=42,
+    )
+    with pytest.raises(CodedToolError) as caught:
+        raise_tool_error(original)
+    assert caught.value.code == ErrorCode.RATE_LIMITED
+    assert caught.value.retry_after == 42
+    assert caught.value.__cause__ is None
+    assert "secretvalue" not in str(caught.value)
+    assert "testaccount" not in str(caught.value)

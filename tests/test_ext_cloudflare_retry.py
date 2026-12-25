@@ -9,6 +9,9 @@ repeated, because a click may have happened.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock
+from fastmcp import Context
 
 import pytest
 from fastmcp.exceptions import ToolError
@@ -33,7 +36,7 @@ def browser_state(monkeypatch):
     import linkedin_mcp_server.config as config_mod
     import linkedin_mcp_server.drivers.browser as drv
 
-    state = {"headless": True, "closed": 0, "modes": []}
+    state: dict[str, Any] = {"headless": True, "closed": 0, "modes": []}
     cfg = SimpleNamespace(browser=SimpleNamespace(hidden_window=False))
     monkeypatch.setattr(config_mod, "get_config", lambda: cfg)
     monkeypatch.setattr(drv, "current_headless", lambda: state["headless"])
@@ -64,7 +67,7 @@ async def test_first_page_block_is_repeated_once_off_screen(browser_state) -> No
             )
         return {"status": "ok"}
 
-    got = await ext._run(None, "company_access", body)
+    got = await ext._run(MagicMock(spec=Context), "company_access", body)
     assert got == {"status": "ok", "browser_retry": "cloudflare_headless_block"}
     assert calls == [True, False]
     assert browser_state["modes"] == [(True, False), (False, True)]
@@ -83,7 +86,7 @@ async def test_block_after_a_loaded_page_is_not_repeated(browser_state) -> None:
         raise cf.CloudflareBlock("https://www.linkedin.com/feed/", headless=True)
 
     with pytest.raises(ToolError, match="cloudflare_headless_block"):
-        await ext._run(None, "create_post", body)
+        await ext._run(MagicMock(spec=Context), "create_post", body)
     assert calls == [1]
     assert browser_state["closed"] == 0
 
@@ -95,5 +98,5 @@ async def test_block_in_the_hidden_window_is_reported(browser_state) -> None:
         )
 
     with pytest.raises(ToolError, match="hidden-window retry"):
-        await ext._run(None, "company_access", body)
+        await ext._run(MagicMock(spec=Context), "company_access", body)
     assert browser_state["headless"] is True

@@ -29,7 +29,8 @@ def test_profile_edit_is_a_paced_visible_write() -> None:
     ],
 )
 def test_url_refused(url: str) -> None:
-    assert tp.check_url(url, "u")["status"] == "invalid_input"
+    result = tp.check_url(url, "u")
+    assert result is not None and result["status"] == "invalid_input"
 
 
 def test_url_accepted() -> None:

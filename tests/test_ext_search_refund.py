@@ -90,7 +90,7 @@ def test_find_events_refunds_only_failed_queries(monkeypatch):
     assert _searches() == 2
 
 
-def test_backfill_raise_doubles_until_2026_11_24_then_falls_back(monkeypatch):
+def test_shipped_backfill_expires_after_december_16(monkeypatch):
     # conftest blanks PACE_TEMP_RAISES; read the shipped value from the source.
     import ast
     import inspect
@@ -102,14 +102,39 @@ def test_backfill_raise_doubles_until_2026_11_24_then_falls_back(monkeypatch):
         if isinstance(n, ast.AnnAssign)
         and getattr(n.target, "id", "") == "PACE_TEMP_RAISES"
     )
+    assert node.value is not None
     monkeypatch.setattr(outreach, "PACE_TEMP_RAISES", ast.literal_eval(node.value))
-    assert outreach.pace_budget("search", datetime(2026, 11, 24, 23).astimezone()) == {
-        "day": outreach.PACE_TEMP_RAISES["search"]["day"],
-        "week": outreach.PACE_TEMP_RAISES["search"]["week"],
+    assert outreach.pace_budget("search", datetime(2026, 12, 16, 23).astimezone()) == {
+        "day": 160,
+        "week": 1200,
     }
-    assert outreach.pace_budget("search", datetime(2026, 12, 3, 12).astimezone())["day"] == 320
-    assert outreach.pace_budget("search", datetime(2026, 12, 4, 12).astimezone())["day"] == 300
     assert (
-        outreach.pace_budget("search", datetime(2026, 12, 8, 0, 5).astimezone())
+        outreach.pace_budget("search", datetime(2026, 12, 17, 0, 5).astimezone())
+        == outreach.PACE_BUDGETS["search"]
+    )
+
+
+def test_dated_overrides_are_limited_to_their_backfill_window(monkeypatch):
+    monkeypatch.setattr(
+        outreach,
+        "PACE_TEMP_RAISES",
+        {
+            "search": {
+                "day": 160,
+                "week": 1400,
+                "until": "2026-12-07",
+                "days": {"2026-12-03": 320, "2026-12-04": 300},
+            }
+        },
+    )
+    for day, expected in ((2, 160), (3, 320), (4, 300), (7, 160)):
+        assert (
+            outreach.pace_budget("search", datetime(2026, 12, day, 12).astimezone())[
+                "day"
+            ]
+            == expected
+        )
+    assert (
+        outreach.pace_budget("search", datetime(2026, 12, 8).astimezone())
         == outreach.PACE_BUDGETS["search"]
     )

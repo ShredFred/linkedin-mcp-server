@@ -388,7 +388,7 @@ class TestTheRecordBelongsToOneCall:
     async def test_a_browserless_call_is_not_told_about_another_calls_refusals(
         self,
     ):
-        # get_session_status runs beside the browser lock and never clears the
+        # server_version runs under the lock but never clears the
         # record, so a refusal the last browser call met is still in it.
         from linkedin_mcp_server.sequential_tool_middleware import (
             SequentialToolExecutionMiddleware,
@@ -399,15 +399,18 @@ class TestTheRecordBelongsToOneCall:
 
         seen: dict[str, str | None] = {}
 
+        middleware = SequentialToolExecutionMiddleware()
+
         async def call_next(context):
+            assert middleware._lock.locked()
             seen["evidence"] = throttle_evidence()
             return "ok"
 
         context = MagicMock()
-        context.message.name = "get_session_status"
+        context.message.name = "server_version"
         context.fastmcp_context = None
 
-        await SequentialToolExecutionMiddleware().on_call_tool(context, call_next)
+        await middleware.on_call_tool(context, call_next)
 
         assert throttled_count() == 1
         assert seen["evidence"] is None

@@ -484,23 +484,91 @@ def messaging_thread_url(thread_id: str, suffix: str = "") -> str:
     )
 
 
-def _job_open_in_search(value: str) -> str | None:
-    """The ``currentJobId`` of a job search address, or ``None``.
+_JOB_COLLECTIONS_ROUTE = ["jobs", "collections"]
+_JOB_COLLECTION_NAME = re.compile(r"[a-z0-9-]+")
+_JOB_SEGMENT = re.compile(r"(?:.*-)?([0-9]+)")
+_JOB_SEGMENT_REFUSED = re.compile(r"[/?#\\\x00-\x1f\x7f]")
+_JOB_VIEW_PATH = re.compile(r"/jobs/view/([^/?#]+)")
 
-    Exactly one: a search naming two jobs does not say which one was meant.
+
+def _job_id_from_segment(segment: str) -> str | None:
+    """The job id a raw ``/jobs/view/<segment>/`` segment names, or ``None``.
+
+    The segment is decoded once. Only the trailing id is kept and every job URL
+    is rebuilt from it, so a title's escaped space or percent sign
+    (``100%25-remote-developer-at-acme-4252026496``) still names its job. An
+    escape that decodes to path, query or fragment syntax, a backslash or a
+    control character names none: a browser loading
+    ``/jobs/view/ui%2Fux-designer-at-acme-4252026496/`` asks LinkedIn for that
+    literal segment, and nothing proves it serves a posting there. A malformed
+    escape or invalid UTF-8 names none either.
     """
-    segments = _linkedin_segments(value, want="job_id")
-    if segments is None or [s.lower() for s in segments] not in _JOB_SEARCH_ROUTES:
+    if _STRAY_PERCENT.search(segment):
         return None
-    query = value.split("#", 1)[0].partition("?")[2]
+    try:
+        decoded = unquote(segment, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if _JOB_SEGMENT_REFUSED.search(decoded):
+        return None
+    match = _JOB_SEGMENT.fullmatch(decoded)
+    return match.group(1) if match else None
+
+
+def job_id_from_path(path: str) -> str | None:
+    """The job id a raw, site-relative ``/jobs/view/...`` path names, or ``None``.
+
+    For a path already known to be LinkedIn's: a link on a page, a reference
+    this server emitted, the address a navigation landed on. Only the segment
+    after the route counts; anything after it is a sub-page of the same job.
+    """
+    match = _JOB_VIEW_PATH.match(path)
+    return _job_id_from_segment(match.group(1)) if match else None
+
+
+def job_id_from_search_query(query: str) -> str | None:
+    """The job a raw job search query selects in ``currentJobId``, or ``None``.
+
+    Exactly one non-blank value, in ASCII digits. ``parse_qs`` drops blank and
+    valueless occurrences, which select nothing, and decodes the key, so
+    ``current%4AobId`` is the same parameter. Two values, equal or not, do not
+    say which job was meant, and taking the first would answer for one of them.
+    """
     ids = parse_qs(query).get("currentJobId", [])
     return ids[0] if len(ids) == 1 and _NUMERIC_ID.fullmatch(ids[0]) else None
 
 
+def _job_id_from_address(value: str) -> str | None:
+    """The job id a LinkedIn address names on either job route, or ``None``."""
+    segments = _linkedin_segments(value, want="job_id")
+    if segments is None:
+        return None
+    route = [segment.lower() for segment in segments]
+    if tuple(route[:2]) == _JOB_ROUTE and len(segments) > 2:
+        return _job_id_from_segment(segments[2])
+    if route in _JOB_SEARCH_ROUTES or (
+        len(route) == 3
+        and route[:2] == _JOB_COLLECTIONS_ROUTE
+        and _JOB_COLLECTION_NAME.fullmatch(route[2])
+    ):
+        return job_id_from_search_query(value.split("#", 1)[0].partition("?")[2])
+    return None
+
+
 def normalize_job_id(value: str) -> str:
-    """The numeric id for a job posting, from the id or from a reference to it."""
-    value = _job_open_in_search(value.strip()) or value
-    return normalize_opaque_id(value, field="job_id", route=_JOB_ROUTE, numeric=True)
+    """The numeric id for a job posting, from the id or from a reference to it.
+
+    A bare argument stays strictly numeric. Outside a URL the words in front of
+    an id are not a slug LinkedIn wrote, they are a wrong value.
+    """
+    value = value.strip()
+    job_id = _job_id_from_address(value)
+    if job_id is None:
+        bare = _decoded(value)
+        job_id = bare if bare is not None and _NUMERIC_ID.fullmatch(bare) else None
+    if job_id is None:
+        raise InvalidReferenceError("job_id must identify one numeric LinkedIn job.")
+    return job_id
 
 
 def normalize_thread_id(value: str) -> str:
@@ -515,6 +583,20 @@ def normalize_thread_id(value: str) -> str:
         raise InvalidReferenceError(
             "thread_id refers to the new-message composer, not a conversation. "
             "Pass an existing conversation's thread id."
+        )
+    return thread_id
+
+
+_REPLY_THREAD_ID_RE = re.compile(r"[A-Za-z0-9_=-]+")
+
+
+def reply_thread_id(value: str) -> str:
+    """The decoded thread id a reply goes to, or InvalidReferenceError."""
+    thread_id = unquote(normalize_thread_id(value))
+    if not _REPLY_THREAD_ID_RE.fullmatch(thread_id):
+        raise InvalidReferenceError(
+            "thread_id is not a LinkedIn id. Pass the id exactly as a previous "
+            "result returned it, with no URL, path or query around it."
         )
     return thread_id
 

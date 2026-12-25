@@ -153,14 +153,27 @@ function findIncomingActionRow(main) {
 }
 """
 
+_MATCHES_PROFILE_JS = r"""
+function matchesProfile(anchor, username) {
+  if (anchor.origin !== location.origin) return false;
+  const match = /^\/in\/([^/]+)\/?$/.exec(anchor.pathname);
+  if (!match) return false;
+  try {
+    return decodeURIComponent(match[1]).toLowerCase() === username.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+"""
+
 # Locale-independent connection-state probe. Returns four booleans;
 # per AGENTS.md LinkedIn Page Rules, every signal is based on URL patterns
 # or ARIA-attribute *presence* — never on label text values.
 #
 # - hasInvite: vanityName-scoped invite anchor anywhere in document.
 #   Searches document (not main) so a post-More-menu reread sees
-#   portal-rendered menu items. The vanityName parameter is unique to
-#   the target user, so document-wide search has no false-positive risk.
+#   portal-rendered menu items. New profile cards can also expose Connect
+#   as a link to the target profile with a Connect component key.
 # - hasComposeInActionRoot: any /messaging/compose/ anchor exists inside
 #   the action root. Scoped to main (not document) to avoid the More
 #   menu's "Send profile in a message" anchor, which is a compose URL
@@ -169,13 +182,9 @@ function findIncomingActionRow(main) {
 # - hasLabeledActionButton: at least one <button[aria-label]> inside the
 #   action root. Primary action buttons (Follow / Connect /
 #   Save in Sales Navigator) carry aria-label for screen readers; the
-#   profile More button carries aria-expanded and is not counted, even
-#   where it is labeled too (English UI: aria-label="More").
-# - hasLabeledActionAnchor: at least one <a[aria-label]> inside the
-#   action root. LinkedIn renders the Pending state as an anchor (linking
-#   back to the profile URL) carrying aria-label like "Pending, click to
-#   withdraw…". The Message anchor has only aria-disabled, so a labeled
-#   anchor is the locale-independent Pending signal.
+#   profile More button uses aria-expanded instead and is not counted.
+# - hasLabeledActionAnchor: a labeled link back to the target profile in
+#   the action root. A Connect action with a component key takes precedence.
 # - hasIncomingActionRow: the incoming-request fingerprint matched (see
 #   _FIND_INCOMING_ACTION_ROW_FN_JS). Computed independently of
 #   findActionRoot, which cannot locate the top-card row on incoming
@@ -189,6 +198,7 @@ ACTION_SIGNALS_JS = (
     r"""
 ((username) => {
 """
+    + _MATCHES_PROFILE_JS
     + _FIND_ACTION_ROOT_FN_JS
     + _FIND_INCOMING_ACTION_ROW_FN_JS
     + r"""
@@ -205,7 +215,7 @@ ACTION_SIGNALS_JS = (
     try { return decodeURIComponent(value).toLowerCase(); } catch { return null; }
   };
   const wanted = fold(username);
-  const hasInvite = Array.from(
+  let hasInvite = Array.from(
     document.querySelectorAll('a[href*="/preload/custom-invite/"]')
   ).some(anchor => {
     try {
@@ -261,10 +271,15 @@ ACTION_SIGNALS_JS = (
         break;
       }
     }
-    for (const a of actionRoot.querySelectorAll('a')) {
-      if (a.hasAttribute('aria-label')) {
+    for (const a of actionRoot.querySelectorAll('a[href][aria-label]')) {
+      if (!matchesProfile(a, username)) continue;
+
+      // The Connect component key distinguishes it from the Pending link.
+      const key = a.getAttribute('componentkey') || '';
+      if (/^ConnectButtonstate:invitation:urn:li:member:\d+_connect$/.test(key)) {
+        if (a.getAttribute('aria-disabled') !== 'true') hasInvite = true;
+      } else {
         hasLabeledActionAnchor = true;
-        break;
       }
     }
   }
@@ -391,12 +406,17 @@ ReadMainProfile = Callable[[str], Awaitable[dict[str, Any]]]
 # an older outstanding one can be missed; a miss keeps the prior state.
 SENT_INVITATIONS_URL = "https://www.linkedin.com/mynetwork/invitation-manager/sent/"
 _SENT_INVITATION_ANCHOR_SELECTOR = 'main a[href*="/in/"]'
-INVITATION_PENDING_JS = r"""
+INVITATION_PENDING_JS = (
+    r"""
 ((username) => {
-  const safe = CSS.escape(username);
-  return !!document.querySelector(`main a[href*="/in/${safe}/"]`);
+"""
+    + _MATCHES_PROFILE_JS
+    + r"""
+  const profiles = document.querySelectorAll('main a[href*="/in/"]');
+  return Array.from(profiles).some(a => matchesProfile(a, username));
 })
 """
+)
 
 
 class ConnectionActions:

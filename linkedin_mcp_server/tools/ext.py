@@ -516,7 +516,11 @@ async def _pre_click_snapshot(
     if isinstance(conv, dict) and conv.get("status") == "no_conversation":
         urns: list[str] = []
     else:
-        if not isinstance(conv, dict) or conv.get("error") or conv.get("owner_conflict"):
+        if (
+            not isinstance(conv, dict)
+            or conv.get("error")
+            or conv.get("owner_conflict")
+        ):
             raise _SnapshotFailed("unreadable")
         msgs = conv.get("messages")
         if not isinstance(msgs, list) or not conv.get("conversation_urn"):
@@ -528,7 +532,7 @@ async def _pre_click_snapshot(
         urns = []
         for m in msgs:
             u = m.get("message_urn") if isinstance(m, dict) else None
-            if not structure.is_message_urn(u):
+            if not isinstance(u, str) or not structure.is_message_urn(u):
                 raise _SnapshotFailed("message without urn")
             urns.append(u)
         urns = sorted(set(urns))
@@ -571,9 +575,16 @@ async def _send_and_verify(
                 "retry_safe": True,
             }
         result = await _send_and_verify(
-            extractor, ledger, username, message, campaign=campaign,
-            allow_repeat=allow_repeat, canary_once=canary_once,
-            quota_check=quota_check, attempt=attempt, profile_urn=profile_urn,
+            extractor,
+            ledger,
+            username,
+            message,
+            campaign=campaign,
+            allow_repeat=allow_repeat,
+            canary_once=canary_once,
+            quota_check=quota_check,
+            attempt=attempt,
+            profile_urn=profile_urn,
             pre=pre,
         )
         return {
@@ -859,9 +870,13 @@ def _close_unverified(ledger: outreach.Ledger, attempt: str, detail: str) -> Non
         ledger.append({"attempt": attempt, "status": "unverified", "detail": detail})
 
 
+class _ReadBackLedger(Protocol):
+    def append(self, row: dict[str, Any]) -> object: ...
+
+
 async def _read_back(
     extractor: Any,
-    ledger: outreach.Ledger,
+    ledger: _ReadBackLedger,
     attempt: str,
     username: str,
     message: str,
@@ -1742,6 +1757,10 @@ def register_ext_tools(
         deadline_reached=true with not_sent (retry_safe=true: the deadline
         came before the submit click), unknown (retry_safe=false: after it)
         or unverified (retry_safe=false: sent, the read-back was cut).
+
+        When a pre-click snapshot is required, no_conversation means the
+        thread does not yet exist. An inconclusive read stops the send
+        with pre_click_snapshot_failed before any click.
         """
         ledger = outreach.Ledger.default()
         attempt, refused = _new_attempt(ledger, client_attempt_id)
@@ -1897,6 +1916,10 @@ def register_ext_tools(
         LINKEDIN_MCP_CANARY unset and none passed), invalid_recipient (bad canary, with
         field=canary), invalid_message, message_too_long, pace_lock_busy
         (retry shortly), mention_not_supported_in_messages (@-mention markup in the message text).
+
+        When a pre-click snapshot is required, no_conversation means the
+        thread does not yet exist. An inconclusive read stops the send
+        with pre_click_snapshot_failed before any click.
         """
         if not (canary or "").strip():
             return {
