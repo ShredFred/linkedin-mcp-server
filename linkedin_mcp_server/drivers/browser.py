@@ -781,6 +781,10 @@ def _browser_is_dead(browser: BrowserManager) -> bool:
         page = browser._page
         if context is None or page is None:
             return True
+        # A renderer crash leaves both the page and the connection open.
+        # Only the current tab's crash event sets this flag.
+        if getattr(browser, "_page_crashed", False) is True:
+            return True
         is_closed = getattr(page, "is_closed", None)
         if callable(is_closed) and is_closed() is True:
             return True
