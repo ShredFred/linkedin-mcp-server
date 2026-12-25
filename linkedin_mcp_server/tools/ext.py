@@ -532,7 +532,7 @@ async def _pre_click_snapshot(
         urns = []
         for m in msgs:
             u = m.get("message_urn") if isinstance(m, dict) else None
-            if not structure.is_message_urn(u):
+            if not isinstance(u, str) or not structure.is_message_urn(u):
                 raise _SnapshotFailed("message without urn")
             urns.append(u)
         urns = sorted(set(urns))
@@ -870,9 +870,13 @@ def _close_unverified(ledger: outreach.Ledger, attempt: str, detail: str) -> Non
         ledger.append({"attempt": attempt, "status": "unverified", "detail": detail})
 
 
+class _ReadBackLedger(Protocol):
+    def append(self, row: dict[str, Any]) -> object: ...
+
+
 async def _read_back(
     extractor: Any,
-    ledger: outreach.Ledger,
+    ledger: _ReadBackLedger,
     attempt: str,
     username: str,
     message: str,

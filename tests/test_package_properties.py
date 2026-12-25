@@ -580,6 +580,16 @@ def _fed_in_pieces(raw: bytes, limit: int, cuts: list[int]) -> str:
     return tail.finish()
 
 
+@pytest.mark.parametrize("scheme", ["http", "https", "HTTPS"])
+def test_incomplete_terminal_control_cannot_consume_a_url_scheme(scheme):
+    raw = f"install progress: \x1b[{scheme}://cdn.example/{CANARY}/x.zip".encode()
+    for cut in range(len(raw) + 1):
+        for limit in (8, 15, 80):
+            retained = _fed_in_pieces(raw, limit, [cut])
+            assert CANARY not in retained
+            assert "\x1b" not in retained
+
+
 prefix = st.text(
     st.sampled_from("ab0_ ('\"=:\x1b[;m\n"), max_size=12
 ) | st.sampled_from(
@@ -746,3 +756,16 @@ def test_secure_mkdir_makes_every_new_directory_private(
             0o700
         ] * len(chain[existing:])
         assert {path: stat.S_IMODE(path.stat().st_mode) for path in before} == before
+
+
+@pytest.mark.parametrize("body", [b'{"n":1e999}', b'{"a":[-1e999]}'])
+def test_relay_rejects_numeric_overflow(body):
+    with pytest.raises(login_relay.RelayProtocolError):
+        login_relay.decode(body)
+
+
+def test_relay_rejects_oversize_before_parsing(monkeypatch):
+    monkeypatch.setattr(login_relay, "MAX_MESSAGE_BYTES", 2)
+    assert login_relay.decode(b"{}") == {}
+    with pytest.raises(login_relay.RelayProtocolError):
+        login_relay.decode(b"{} ")

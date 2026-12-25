@@ -437,7 +437,7 @@ def register_ext_inmail_tools(
                 # stand in for the inbox at the next Open Profile send (its
                 # balance_before == 0 stop). A paid send re-reads it afterwards.
                 _balance.update(remaining=None, at=None)
-                extra = (
+                extra: dict[str, Any] = (
                     {"balance_before": balance_before, "defer_credit_check": True}
                     if allow_open_profile
                     else {}

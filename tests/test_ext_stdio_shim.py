@@ -65,17 +65,23 @@ class Client:
         self.n = 0
 
     def _read(self) -> None:
+        assert self.proc.stdout is not None
         for line in self.proc.stdout:
             self.q.put(json.loads(line))
 
     def send(
         self, method: str, params: dict | None = None, notify: bool = False
     ) -> int | None:
-        msg = {"jsonrpc": "2.0", "method": method, "params": params or {}}
+        msg: dict[str, object] = {
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params or {},
+        }
         rid = None
         if not notify:
             self.n += 1
             rid = msg["id"] = self.n
+        assert self.proc.stdin is not None
         self.proc.stdin.write((json.dumps(msg) + "\n").encode())
         self.proc.stdin.flush()
         return rid
@@ -94,6 +100,7 @@ class Client:
         return self.call("tools/call", {"name": name, "arguments": {}})
 
     def close(self) -> None:
+        assert self.proc.stdin is not None
         self.proc.stdin.close()
         self.proc.wait(timeout=30)
 

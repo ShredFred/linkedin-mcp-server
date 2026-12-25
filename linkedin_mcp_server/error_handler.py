@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import NoReturn
 
 from fastmcp.exceptions import ToolError
+from pydantic import ValidationError as PydanticValidationError
 
 from linkedin_mcp_server.core.proxy_errors import (
     redact_proxy_credentials,
@@ -56,6 +57,12 @@ from linkedin_mcp_server.error_diagnostics import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def value_free_summary(cause: PydanticValidationError) -> str:
+    """Report only error kinds. Even an unknown field name can carry user data."""
+    errors = cause.errors(include_url=False, include_input=False, include_context=False)
+    return "Invalid arguments: " + ", ".join(error["type"] for error in errors)
 
 
 class ErrorCode(StrEnum):

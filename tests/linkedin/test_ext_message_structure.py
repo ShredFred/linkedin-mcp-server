@@ -99,7 +99,10 @@ def test_payload_filter_and_decode():
     assert not st.is_messaging_payload_response("https://www.linkedin.com/feed/")
     assert st.decode_payload(json.dumps({"a": 1}).encode()) == {"a": 1}
     assert st.decode_payload(b"<html>") is None
-    assert st.thread_id_from_url(f"https://www.linkedin.com/messaging/thread/{THREAD}/") == THREAD
+    assert (
+        st.thread_id_from_url(f"https://www.linkedin.com/messaging/thread/{THREAD}/")
+        == THREAD
+    )
 
 
 def test_substring_thread_is_not_the_thread():

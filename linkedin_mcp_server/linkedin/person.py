@@ -430,7 +430,9 @@ class PersonReader:
             slug = resolve_self_slug(result.get("sections"), canonical)
             if slug:
                 result["url"] = f"https://www.linkedin.com/in/{slug}/"
-                result["self_slug_source"] = slug_source(result.get("sections"), canonical)
+                result["self_slug_source"] = slug_source(
+                    result.get("sections"), canonical
+                )
         return result
 
     async def _canonical_profile_url(self) -> str | None:

@@ -6,6 +6,19 @@ selective merge. Keep the fork version and lock until a separate release review.
 Preserve the merge parents. Deferred changes will no longer appear in a normal
 upstream diff. Inspect each recorded SHA with `git show` and port it separately.
 
+## Compatibility follow-up
+
+The configuration table now supplies the environment and CLI parsers, including
+the fork's hidden-window option. The login input model and framed JSON codec
+are available for validation only. This branch starts no login relay, adds no
+chat login tool and changes no HTTP authorization policy. Installer logs
+redact URLs even when the scheme starts inside an incomplete terminal escape.
+
+The selector register records legacy dependencies by exact file, symbol, value
+and count. Any new occurrence or changed value must pass review. Prefer replacing
+these dependencies with structural selectors when equivalent DOM evidence is
+available. Exercise wrong targets and ambiguous menus before removing a fallback.
+
 ## Rollout and acceptance tests
 
 1. **Current branch.** Resume bounded job scans (revisiting the earlier skip
@@ -22,8 +35,8 @@ upstream diff. Inspect each recorded SHA with `git show` and port it separately.
    limits for companies only after measuring extra requests and truncation.
    Check post links against canonical post IDs. Roll out one capability per PR
    with a read-only smoke test on an authorized session and a revert path.
-3. **Test and dependency review.** Reconcile inherited config and login tests
-   with the actual fork interfaces. Verify fake-clock tests still exercise
+3. **Test and dependency review.** Keep the config and login property tests
+   in the full matrix. Verify fake-clock tests still exercise
    deadlines. Refresh the lock separately and run the locked and newest supported
    SDK suites, daemon election, synthetic Chromium and generated-doc checks.
    Revert the dependency PR if the results diverge.

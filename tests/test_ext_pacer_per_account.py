@@ -83,6 +83,8 @@ def test_slug_from_public_profile_box():
 
 
 def test_canonical_wins_and_me_is_ignored():
-    assert resolve_self_slug(SECTIONS_DE, "https://www.linkedin.com/in/canon/") == "canon"
+    assert (
+        resolve_self_slug(SECTIONS_DE, "https://www.linkedin.com/in/canon/") == "canon"
+    )
     assert resolve_self_slug({}, "https://www.linkedin.com/in/me/") is None
     assert resolve_self_slug({"main_profile": "keine URL"}, None) is None

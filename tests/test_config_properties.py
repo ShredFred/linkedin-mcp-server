@@ -233,3 +233,20 @@ def test_the_update_check_is_off_exactly_when_startup_read_it_as_off(
         skipped = update_check._check_disabled()
 
     assert skipped is not on
+
+
+@pytest.mark.parametrize("args", [[], ["--hidden-window"]])
+def test_hidden_window_uses_a_headed_browser(args):
+    env = {"HEADLESS": "true", "HIDDEN_WINDOW": "false" if args else "true"}
+    config = _load(env, args)
+    assert config is not None
+    assert config.browser.hidden_window is True
+    assert config.browser.headless is False
+
+
+def test_releasing_hidden_window_retains_explicit_headed_mode():
+    config = _env_layer(AppConfig(), {"HIDDEN_WINDOW": "yes"})
+    assert config is not None
+    again = _env_layer(config, {"HIDDEN_WINDOW": "no", "HEADLESS": "no"})
+    assert again is not None and not again.browser.hidden_window
+    assert not again.browser.headless

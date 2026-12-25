@@ -75,3 +75,376 @@ symbol = "_MESSAGE_COMPOSER_INSPECT_JS"
 text = ".msg-form__send-toggle"
 count = 1
 reason = "enterToSend uses the send-toggle class only when the verified composer has no Send button (#1107)."
+
+# Existing fork interfaces. Each dependency is pinned to one symbol and checked in both directions.
+
+[[exception]]
+file = "linkedin_mcp_server/ext_daily.py"
+symbol = "_URNS_JS"
+text = ".update-components-actor__name"
+count = 1
+reason = "The daily feed extracts author and body separately from each URN card. Profile links also occur in body mentions and do not identify the author."
+
+[[exception]]
+file = "linkedin_mcp_server/ext_daily.py"
+symbol = "_URNS_JS"
+text = ".update-components-actor__title"
+count = 1
+reason = "The daily feed extracts author and body separately from each URN card. Profile links also occur in body mentions and do not identify the author."
+
+[[exception]]
+file = "linkedin_mcp_server/ext_daily.py"
+symbol = "_URNS_JS"
+text = ".update-components-text"
+count = 1
+reason = "The daily feed extracts author and body separately from each URN card. Profile links also occur in body mentions and do not identify the author."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_actions.py"
+symbol = "_COMMENT_EDITOR"
+text = "[aria-label*=\"Kommentar\"]"
+count = 1
+reason = "Comment editors and the post composer share contenteditable. The localized editor label distinguishes their scope."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_actions.py"
+symbol = "_COMMENT_EDITOR"
+text = "[aria-label*=\"comment\"]"
+count = 1
+reason = "Comment editors and the post composer share contenteditable. The localized editor label distinguishes their scope."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_company_actions.py"
+symbol = "_ADMIN_CARD_JS"
+text = ".ql-editor"
+count = 1
+reason = "The company admin view embeds Quill within the card. The editor root separates draft content from published text."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_company_actions.py"
+symbol = "_IDENTITY_JS"
+text = ".artdeco-entity-lockup__title"
+count = 1
+reason = "The company identity picker also lists page metadata. The title child isolates the identity from those adjacent labels."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_company_actions.py"
+symbol = "_comment_hits"
+text = ".comments-comment-entity"
+count = 1
+reason = "A company comment and its replies can contain the same author link. The entity boundary keeps each read-back local."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_composer_probe.py"
+symbol = "_TYPEAHEAD_REPORT_JS"
+text = "[class*=\"mention\" i]"
+count = 1
+reason = "Diagnostic inventory only. These partial class names identify mention suggestions without a listbox role and never select a write target."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_composer_probe.py"
+symbol = "_TYPEAHEAD_REPORT_JS"
+text = "[class*=\"typeahead\" i]"
+count = 1
+reason = "Diagnostic inventory only. These partial class names identify mention suggestions without a listbox role and never select a write target."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_engagement.py"
+symbol = "_REACTION_COUNT_JS"
+text = "[aria-label*=\"React\"]"
+count = 1
+reason = "The reaction control also carries a changing count. Label presence alone includes unrelated engagement buttons."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_engagement.py"
+symbol = "_REACTION_COUNT_JS"
+text = "[aria-label^=\"Status des Reaktionsbuttons\"]"
+count = 1
+reason = "The reaction control also carries a changing count. Label presence alone includes unrelated engagement buttons."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_events.py"
+symbol = "_FOLLOWERS_JS"
+text = ".org-view-page-followers-modal__follower-list-item"
+count = 1
+reason = "The followers modal mixes member rows with unrelated links. Its row boundary separates follower records."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_CANCEL"
+text = ".msg-edit-form__dismiss-button"
+count = 1
+reason = "Within the edit form distinguish discard from save, including icon-only controls with a localized accessible label."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_CANCEL"
+text = "[aria-label^=\"Abbrechen\"]"
+count = 1
+reason = "Within the edit form distinguish discard from save, including icon-only controls with a localized accessible label."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_CANCEL"
+text = "[aria-label^=\"Cancel\"]"
+count = 1
+reason = "Within the edit form distinguish discard from save, including icon-only controls with a localized accessible label."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_FORM"
+text = ".msg-edit-form__base-form"
+count = 1
+reason = "The inline editor and new-message composer can coexist. Only the edit form may receive an edit."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_MENU_ITEM"
+text = ".artdeco-dropdown__content"
+count = 2
+reason = "The visible popup may lack menuitem roles. Match only the edit command within its dropdown to exclude delete and unrelated menus."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_MENU_ITEM"
+text = ":text-is(\"Bearbeiten\")"
+count = 1
+reason = "The visible popup may lack menuitem roles. Match only the edit command within its dropdown to exclude delete and unrelated menus."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_MENU_ITEM"
+text = ":text-is(\"Edit\")"
+count = 1
+reason = "The visible popup may lack menuitem roles. Match only the edit command within its dropdown to exclude delete and unrelated menus."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_SAVE"
+text = ".msg-edit-form__save-button"
+count = 1
+reason = "Within the edit form distinguish saving an edit from cancelling it or composing a new message."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_SAVE"
+text = "[aria-label^=\"Save\"]"
+count = 1
+reason = "Within the edit form distinguish saving an edit from cancelling it or composing a new message."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_EDIT_SAVE"
+text = "[aria-label^=\"Speichern\"]"
+count = 1
+reason = "Within the edit form distinguish saving an edit from cancelling it or composing a new message."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MENU_JS"
+text = ".artdeco-dropdown__content"
+count = 2
+reason = "Limit the Sales Navigator menu probe to dropdown contents, excluding similarly labelled actions on the page."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MENU_LABELS_JS"
+text = ".artdeco-dropdown__content"
+count = 1
+reason = "Inspect entries within the Sales Navigator dropdown rather than unrelated page buttons with the same labels."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MESSAGES_JS"
+text = ".msg-entity-lockup__entity-title"
+count = 2
+reason = "Legacy messaging markup separates thread identity, event containers and body text. The structural classes keep attribution and content within the corresponding node."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MESSAGES_JS"
+text = ".msg-s-event-listitem"
+count = 1
+reason = "Legacy messaging markup separates thread identity, event containers and body text. The structural classes keep attribution and content within the corresponding node."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MESSAGES_JS"
+text = ".msg-s-event-listitem__body"
+count = 1
+reason = "Legacy messaging markup separates thread identity, event containers and body text. The structural classes keep attribution and content within the corresponding node."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MESSAGES_JS"
+text = ".msg-s-event__content"
+count = 1
+reason = "Legacy messaging markup separates thread identity, event containers and body text. The structural classes keep attribution and content within the corresponding node."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MESSAGES_JS"
+text = ".msg-s-message-list__event"
+count = 1
+reason = "Legacy messaging markup separates thread identity, event containers and body text. The structural classes keep attribution and content within the corresponding node."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_MESSAGES_JS"
+text = ".msg-thread__link-to-profile"
+count = 1
+reason = "Legacy messaging markup separates thread identity, event containers and body text. The structural classes keep attribution and content within the corresponding node."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_OPTIONS_TRIGGER"
+text = ".msg-s-event-listitem__options-trigger"
+count = 1
+reason = "The selected message bubble has several buttons. Its options class or localized label distinguishes the menu trigger."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_OPTIONS_TRIGGER"
+text = "[aria-label*=\"Optionen\"]"
+count = 1
+reason = "The selected message bubble has several buttons. Its options class or localized label distinguishes the menu trigger."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_OPTIONS_TRIGGER"
+text = "[aria-label*=\"options\" i]"
+count = 1
+reason = "The selected message bubble has several buttons. Its options class or localized label distinguishes the menu trigger."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SENT_OPTION"
+text = ".artdeco-dropdown__content"
+count = 2
+reason = "The sent-folder choice shares its caption with other controls. Restrict it to dropdown contents."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SN_DIALOG"
+text = "[aria-label^=\"Conversation with\"]"
+count = 1
+reason = "Several dialogs can be mounted together. The localized conversation prefix separates messaging from other dialogs."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SN_DIALOG"
+text = "[aria-label^=\"Unterhaltung mit\"]"
+count = 1
+reason = "Several dialogs can be mounted together. The localized conversation prefix separates messaging from other dialogs."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SN_SEND"
+text = "[aria-label^=\"Send \"]"
+count = 1
+reason = "The scoped InMail dialog may show an icon-only send button. Label presence alone also matches discard and attachment controls."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SN_SEND"
+text = "[aria-label^=\"Senden\"]"
+count = 1
+reason = "The scoped InMail dialog may show an icon-only send button. Label presence alone also matches discard and attachment controls."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SN_SUBJECT"
+text = "[aria-label^=\"Betreff\"]"
+count = 1
+reason = "Some scoped InMail subject inputs have no name or placeholder. The localized label distinguishes them from recipient fields."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "_SN_SUBJECT"
+text = "[aria-label^=\"Subject\"]"
+count = 1
+reason = "Some scoped InMail subject inputs have no name or placeholder. The localized label distinguishes them from recipient fields."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_inmail.py"
+symbol = "thread_messages"
+text = ".msg-s-message-list__event"
+count = 1
+reason = "Wait for an actual message event in a mounted thread. The empty event list exists before messages load."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_mentions.py"
+symbol = "_ENTITIES_JS"
+text = ".ql-mention"
+count = 1
+reason = "Quill renders a resolved mention as an inline entity. Plain visible text cannot establish that the mention was inserted."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_mentions.py"
+symbol = "_OPTIONS_JS"
+text = ".search-typeahead-v2__hit-subtext"
+count = 1
+reason = "Separate suggestion name and subtitle to avoid treating an employer or title as the candidate name."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_mentions.py"
+symbol = "_OPTIONS_JS"
+text = ".search-typeahead-v2__hit-text"
+count = 1
+reason = "Separate suggestion name and subtitle to avoid treating an employer or title as the candidate name."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_mentions.py"
+symbol = "_STATE_JS"
+text = ".suggestion"
+count = 1
+reason = "Distinguish a live suggestion from an inserted mention or a plain-text name in the editor."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_own_content.py"
+symbol = "_MENU_PICK_JS"
+text = ".artdeco-dropdown__content"
+count = 2
+reason = "Compare the active post menu with the pre-click dropdown inventory before choosing an action."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_own_content.py"
+symbol = "_MENU_PRE_JS"
+text = ".artdeco-dropdown__content"
+count = 2
+reason = "Identify preexisting dropdowns before opening a post menu so stale entries cannot be mistaken for new ones."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_own_content.py"
+symbol = "_POST_CARD_JS"
+text = ".feed-shared-inline-show-more-text"
+count = 1
+reason = "The author card also includes comments and controls. Extract the post body and its own expansion control separately."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_own_content.py"
+symbol = "_POST_CARD_JS"
+text = ".feed-shared-update-v2__description"
+count = 1
+reason = "The author card also includes comments and controls. Extract the post body and its own expansion control separately."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_own_content.py"
+symbol = "_POST_CARD_JS"
+text = ".update-components-text"
+count = 1
+reason = "The author card also includes comments and controls. Extract the post body and its own expansion control separately."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_repost.py"
+symbol = "_MARK_PRESENT_JS"
+text = ".artdeco-dropdown__item"
+count = 1
+reason = "Mark the same legacy repost rows before opening the menu so only newly visible options can be used."
+
+[[exception]]
+file = "linkedin_mcp_server/linkedin/ext_repost.py"
+symbol = "_MENU_ITEMS_JS"
+text = ".artdeco-dropdown__item"
+count = 1
+reason = "Legacy repost menus expose individual action rows without a stable link. Keep row boundaries when reading the options."

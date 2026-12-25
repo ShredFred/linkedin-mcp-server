@@ -3303,6 +3303,26 @@ def _restored_markers(text: str, held: list[str]) -> str:
     return "".join(part + marker for part, marker in zip(parts, held)) + parts[-1]
 
 
+_RAW_URL_START = re.compile(r"(?i)https?:[/\\]{2}")
+
+
+def _strip_terminal_control(match: re.Match[str]) -> str:
+    # An incomplete CSI such as ESC [ can consume the initial h of a URL
+    # as its command letter. Preserve only that letter when it starts a
+    # scheme or a partial scheme at a chunk boundary, never the control.
+    start = match.end() - 1
+    if (
+        match[0].startswith("\x1b[")
+        and match[0][-1] in "hH"
+        and (
+            _RAW_URL_START.match(match.string, start)
+            or _GLUED_OPENER_PENDING.fullmatch(match.string, start)
+        )
+    ):
+        return match[0][-1]
+    return ""
+
+
 def _safe_to_print(text: str) -> str:
     """Text with its terminal controls and its URL credentials taken out.
 
@@ -3331,7 +3351,7 @@ def _safe_to_print(text: str) -> str:
     has to spell patchright's own constant, and a value carrying a scheme still
     loses everything below its origin in the pass underneath.
     """
-    text = _TERMINAL_CONTROLS.sub("", text)
+    text = _TERMINAL_CONTROLS.sub(_strip_terminal_control, text)
     configured_values = _configured_download_hosts()
     if configured_values:
         text, held = _held_markers(text)
