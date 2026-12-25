@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import re
 from typing import Literal, NotRequired, Required, TypedDict
+from linkedin_mcp_server.linkedin.identifiers import (
+    job_id_from_path,
+    job_id_from_search_query,
+)
 from urllib.parse import parse_qs, unquote, urlparse, urlunparse
 
 ReferenceKind = Literal[
@@ -324,16 +328,18 @@ def classify_link(href: str) -> tuple[ReferenceKind, str] | None:
     if match := _SCHOOL_PATH_RE.match(path):
         return "school", f"/school/{match.group(1)}/"
 
-    if match := JOB_PATH_RE.match(path):
-        return "job", f"/jobs/view/{match.group(1)}/"
+    if job_id := job_id_from_path(path):
+        return "job", f"/jobs/view/{job_id}/"
 
     # A job card that opens inside a search links to the search with the job
     # selected rather than to the job, as the "More jobs" cards on a posting
     # do. Without this every one of them was dropped. ASCII digits for the
     # same reason as `JOB_PATH_RE`.
-    if path.rstrip("/") in {"/jobs/search", "/jobs/search-results"}:
-        job_id = (parse_qs(parsed.query).get("currentJobId") or [""])[0]
-        if re.fullmatch(r"[0-9]+", job_id):
+    listing = path.rstrip("/")
+    if listing in {"/jobs/search", "/jobs/search-results"} or re.fullmatch(
+        r"/jobs/collections/[a-z0-9-]+", listing
+    ):
+        if job_id := job_id_from_search_query(parsed.query):
             return "job", f"/jobs/view/{job_id}/"
 
     if match := _NEWSLETTER_PATH_RE.match(path):

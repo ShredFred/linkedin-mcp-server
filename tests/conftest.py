@@ -48,8 +48,6 @@ FORK_DEPLOYMENT = {
 }
 os.environ.update(FORK_DEPLOYMENT)
 
-import pytest  # noqa: E402
-
 # The differential accounting is a plugin rather than a directory conftest so
 # that it is loaded wherever those cases run, the xdist controller included,
 # and counts cases no fixture ever set up.
@@ -834,3 +832,12 @@ def _empty_pre_click_snapshot(request, monkeypatch):
         return {"urns": [], "sha256": ext.snapshot_hash([])}
 
     monkeypatch.setattr(ext, "_pre_click_snapshot", _empty)
+
+
+@pytest.fixture
+def offline_update_check(monkeypatch):
+    """Keep protocol tests independent of earlier workers' version notices."""
+    from linkedin_mcp_server import update_check
+
+    monkeypatch.setattr(update_check, "_latest_known", None)
+    monkeypatch.setattr(update_check, "_check_disabled", lambda: True)

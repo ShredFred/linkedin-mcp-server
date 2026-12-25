@@ -34,6 +34,16 @@ END = "<!-- FORK-EXT:END -->"
 
 # Changes to upstream behaviour that are not a tool of their own.
 BEHAVIOUR_CHANGES = [
+    "This fork selectively integrates changes through upstream 4.33. "
+    "See the [integration plan](docs/upstream-integration.md) for what shipped "
+    "in this branch, what remains disabled and how to test the next changes.",
+    "Resume `search_jobs` after `max_pages` or `time_budget` by passing a "
+    "non-null `pagination.next_offset` as `start` with the same keywords and "
+    "filters. Deduplicate by job ID as results can move. Job details and "
+    "apply URL lookups also accept collection links with `currentJobId`.",
+    "Browser calls retire their tab under the shared lock except in windowless mode. The login profile "
+    "persists. A nested profile card needs a matching profile link on the "
+    "name before its Message action can be used.",
     "The browser-installer supervisor bootstraps its trusted package root "
     "before importing fork helpers under isolated Python startup. Docker "
     "builds exclude temporary test state, including filename-encoding probes.",
@@ -162,7 +172,7 @@ SAFETY_MODEL = [
     "ledger (`signed-in-account.json`), every booking carries it, and another "
     "account's bookings never reduce this one's budget. When `/in/me/` does "
     "not redirect, `get_my_profile` takes the slug from the canonical link or "
-    "the \"Public profile & URL\" box.",
+    'the "Public profile & URL" box.',
     "**Read-back.** Messages, posts, comments, invitations and reposts are read "
     "back from the page; only a confirmed read-back counts as `verified`.",
     "**Unguarded upstream writes are hidden.** The fork's guarded tools take "

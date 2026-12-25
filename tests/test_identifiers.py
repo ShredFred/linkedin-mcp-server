@@ -685,3 +685,40 @@ class TestIdentifierAllowlist:
     )
     def test_a_real_one_passes(self, value: str):
         assert normalize_person_identifier(value) == value
+
+
+class TestJobOpenInACollection:
+    """The jobs home lists jobs in collections, and a job opened from one keeps
+    the collection in the address bar with the posting in `currentJobId`, the
+    same way a search does."""
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4252026496",
+            "https://www.linkedin.com/jobs/collections/similar-jobs/"
+            "?currentJobId=4252026496&originToLandingJobPostings=4252026496",
+            "/jobs/collections/recommended/?currentJobId=4252026496",
+        ],
+    )
+    def test_the_selected_job_is_the_id(self, value: str):
+        assert normalize_job_id(value) == "4252026496"
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "https://www.linkedin.com/jobs/collections/recommended/",
+            "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=abc",
+            "https://www.linkedin.com/jobs/collections/recommended/"
+            "?currentJobId=1&currentJobId=2",
+            # A collection is one named segment, not the collections root or a
+            # deeper path.
+            "https://www.linkedin.com/jobs/collections/?currentJobId=4252026496",
+            "https://www.linkedin.com/jobs/collections/a/b/?currentJobId=4252026496",
+            "https://www.linkedin.com/jobs/collections/a%2Fb/?currentJobId=4252026496",
+            "https://www.linkedin.com/jobs/?currentJobId=4252026496",
+        ],
+    )
+    def test_a_collection_without_one_job_is_still_refused(self, value: str):
+        with pytest.raises(InvalidReferenceError):
+            normalize_job_id(value)

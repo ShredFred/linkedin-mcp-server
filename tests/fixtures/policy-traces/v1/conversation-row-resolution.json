@@ -230,13 +230,23 @@
     },
     {
       "arg": {
+        "labelPatterns": [
+          [
+            "^Select conversation with(?:\\s+(.*?))?\\s*$",
+            "i"
+          ],
+          [
+            "^Unterhaltung mit(?:\\s+(.*?))?\\s+auswählen\\s*$",
+            "i"
+          ]
+        ],
         "limit": 10,
         "nameFilter": null
       },
       "call": "get_inbox",
       "kind": "evaluate",
       "operation": "conversation_thread_refs",
-      "program_digest": "9ed788195c04",
+      "program_digest": "21d49e571844",
       "section": "conversation"
     }
   ],

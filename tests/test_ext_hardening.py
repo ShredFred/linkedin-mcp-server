@@ -561,7 +561,8 @@ class _Sender:
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    "text": "Hallo Dieter",
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
                 }
             ],
             "sections": {"conversation": "Hallo Dieter"},
@@ -646,7 +647,8 @@ class _InboxGuess:
         return {
             "messages": [
                 {
-                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)"
+                    "text": "Hallo Bernd, wie geht es?",
+                    "message_urn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAATest0001,2-T1)",
                 }
             ],
             "sections": {

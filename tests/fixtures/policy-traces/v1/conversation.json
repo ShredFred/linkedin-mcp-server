@@ -9,6 +9,13 @@
     {
       "call": "get_conversation",
       "callback_id": "callback-1",
+      "event": "response",
+      "kind": "listener.add",
+      "section": "conversation"
+    },
+    {
+      "call": "get_conversation",
+      "callback_id": "callback-2",
       "event": "framenavigated",
       "kind": "listener.add",
       "section": "conversation"
@@ -57,7 +64,7 @@
     },
     {
       "call": "get_conversation",
-      "callback_id": "callback-1",
+      "callback_id": "callback-2",
       "event": "framenavigated",
       "kind": "listener.remove",
       "section": "conversation"
@@ -136,6 +143,13 @@
       "section": "conversation"
     },
     {
+      "call": "get_conversation",
+      "callback_id": "callback-1",
+      "event": "response",
+      "kind": "listener.remove",
+      "section": "conversation"
+    },
+    {
       "arg": {
         "selectors": [
           "main"
@@ -149,11 +163,21 @@
     }
   ],
   "result": {
+    "conversation_urn": null,
+    "mailbox_profile_urn": null,
+    "messages": [],
+    "participant_profile_urns": null,
+    "partner_profile_urns": null,
     "section_names": [
       "conversation"
     ],
     "sections": {
       "conversation": "Conversation content"
+    },
+    "structured_source": {
+      "messages": 0,
+      "responses": 0,
+      "types": []
     },
     "url": "https://www.linkedin.com/messaging/thread/2-abc/"
   },

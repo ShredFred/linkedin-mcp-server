@@ -202,7 +202,7 @@ def test_a_people_search_facet_holds_the_given_value_or_the_search_is_refused(
         with pytest.raises(FilterValidationError):
             build_people_search_url(
                 "engineer",
-                "Berlin" if ignored == "location" else location,
+                "unmapped-location" if ignored == "location" else location,
                 ["F", "X"] if ignored == "network" else network,
                 "SAP" if ignored == "current_company" else current_company,
                 "ada-lovelace" if ignored == "connection_of" else connection_of,

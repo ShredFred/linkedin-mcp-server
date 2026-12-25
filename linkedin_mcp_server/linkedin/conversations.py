@@ -17,7 +17,7 @@ from linkedin_mcp_server.core.exceptions import (
     InvalidReferenceError,
     LinkedInOperationError,
 )
-from linkedin_mcp_server.linkedin import ext_message_structure as structure
+import linkedin_mcp_server.linkedin.ext_message_structure as structure
 from linkedin_mcp_server.linkedin.content import PageContentReader
 from linkedin_mcp_server.linkedin.identifiers import (
     messaging_thread_url,

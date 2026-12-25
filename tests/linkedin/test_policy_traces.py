@@ -298,7 +298,14 @@ async def test_row_click_trace_reads_text_before_scanning_compose():
     )
     assert row_evaluation["kind"] == "evaluate"
     assert row_evaluation["program_digest"]
-    assert row_evaluation["arg"] == {"limit": 10, "nameFilter": None}
+    assert row_evaluation["arg"] == {
+        "limit": 10,
+        "nameFilter": None,
+        "labelPatterns": [
+            [r"^Select conversation with(?:\s+(.*?))?\s*$", "i"],
+            [r"^Unterhaltung mit(?:\s+(.*?))?\s+auswählen\s*$", "i"],
+        ],
+    }
     assert trace["result"]["url"] == "https://www.linkedin.com/messaging/"
     assert trace["result"]["sections"] == {"inbox": "Conversation content"}
     assert trace["result"]["references"] == {

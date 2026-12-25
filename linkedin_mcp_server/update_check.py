@@ -21,7 +21,6 @@ import logging
 import os
 import time
 from importlib.metadata import PackageNotFoundError, distribution
-from pathlib import Path
 from linkedin_mcp_server.state_home import state_home
 from urllib.request import Request, urlopen
 

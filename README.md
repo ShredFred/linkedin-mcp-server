@@ -84,6 +84,9 @@
 >
 > **Changed behaviour**
 >
+> - This fork selectively integrates changes through upstream 4.33. See the [integration plan](docs/upstream-integration.md) for what shipped in this branch, what remains disabled and how to test the next changes.
+> - Resume `search_jobs` after `max_pages` or `time_budget` by passing a non-null `pagination.next_offset` as `start` with the same keywords and filters. Deduplicate by job ID as results can move. Job details and apply URL lookups also accept collection links with `currentJobId`.
+> - Browser calls retire their tab under the shared lock except in windowless mode. The login profile persists. A nested profile card needs a matching profile link on the name before its Message action can be used.
 > - The browser-installer supervisor bootstraps its trusted package root before importing fork helpers under isolated Python startup. Docker builds exclude temporary test state, including filename-encoding probes.
 > - `send_message` text is stricter than upstream: besides tab and other control characters, CR (also as CRLF) and invisible or bidi control characters are refused; multi-line text uses upstream's paragraph path.
 > - Profile URLs are normalised in one place (`linkedin/ext_urls.py`): benign query keys by allowlist (`isSelfProfile=false`, `trk`, ...), no fragment, percent-decoded slug (umlauts), optional locale segment; the recipient stays pinned by its profile URN and anything else fails closed.
@@ -155,28 +158,23 @@ Give your AI agents access to LinkedIn through your own browser session. Read pr
 |------|-------------|
 | `get_person_profile` | Read profile sections: experience, education, skills, projects, volunteering, posts. |
 | `get_my_profile` | Read your own profile, with the same section selection as other profiles. |
-| `connect_with_person` | Send a connection request with an optional note, or accept an incoming one. |
+| `connect_with_person` | Preview a connection request. Sending requires `confirm_send=true`. |
 | `get_sidebar_profiles` | Find recommended profile links, including people you may know. |
 | `get_inbox` | List recent inbox conversations, with links to open individual threads. |
 | `get_conversation` | Read a conversation's messages using a LinkedIn username or thread ID. |
 | `search_conversations` | Search messages by keyword and return links to matching conversation threads. |
-| `archive_conversation` | Archive a conversation by thread ID; a repeat call reports it already archived. |
-| `send_message` | Message a profile after confirmation. Threads use `reply_to_conversation`. |
-| `reply_to_conversation` | Reply inside an existing thread or InMail by thread ID. Sends after confirmation. |
+| `send_message` | Preview a profile message. Sending requires `confirm_send=true`. |
 | `get_company_profile` | Read company information, with optional sections for posts and open jobs. |
 | `get_company_posts` | Read recent posts from a company's feed, with links to the original posts. |
 | `search_companies` | Find companies by keyword and return links to their LinkedIn profiles. |
 | `get_company_employees` | Find company employees, optionally filtered by name, title, or skill. |
-| `search_jobs` | Find job postings by keyword and location, with job IDs for reading details. |
+| `search_jobs` | Search jobs and resume with the previous offset using `start`. |
 | `get_saved_jobs` | List your saved job postings, with job IDs for looking up their details. |
-| `dismiss_job` | Dismiss a job from job search so later searches no longer show it. Irreversible. |
-| `search_people` | Find people by keyword, location, degree, company, and mutual connections. |
+| `search_people` | Find people by keyword, location, connection degree and company. |
 | `get_job_details` | Read a job posting's description, requirements, and company details. |
 | `get_job_apply_url` | Check whether a job uses Easy Apply or links to an employer's application. |
-| `get_easy_apply_form` | Read an Easy Apply form's fields, options and prefilled values. Never submits. |
 | `get_feed` | Read recent posts from your home feed, with links to the original posts. |
 | `search_posts` | Search posts by keyword, optionally filtered by recency or content type. |
-| `get_session_status` | Check your saved login and browser state without opening a browser. |
 | `close_session` | Close the shared browser session without deleting your saved login. |
 
 <br/>

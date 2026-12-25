@@ -4375,6 +4375,7 @@ class TestTheHopsProtocolVersion:
         assert backend.attachment is elected
 
 
+@pytest.mark.usefixtures("offline_update_check")
 class TestWhatTheOwnerDidBeforeItWentAway:
     """Effects counted on both owners, through the whole proxy and the SDK's HTTP client.
 

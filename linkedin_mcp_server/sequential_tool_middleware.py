@@ -74,6 +74,9 @@ class SequentialToolExecutionMiddleware(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         tool_name = context.message.name
+        # Pure installation metadata has no browser work or throttle record.
+        if tool_name == "server_version":
+            return await call_next(context)
         wait_started = time.perf_counter()
         logger.debug("Waiting for browser lock for tool '%s'", tool_name)
         await self._report_progress(
@@ -124,6 +127,7 @@ class SequentialToolExecutionMiddleware(Middleware):
             note_activity,
             note_call_started,
             release_profile_if_idle_or_requested,
+            renew_tab_after_call,
         )
 
         lease = get_profile_lease()
@@ -173,6 +177,11 @@ class SequentialToolExecutionMiddleware(Middleware):
             with browser_call_record():
                 return await call_next(context)
         finally:
+            # Still in flight and still holding the lock and the lease: no
+            # close or other call can reach the browser while the tab is
+            # swapped. A call that timed out needs this most, since its tab
+            # may be the one stuck.
+            cancel = await renew_tab_after_call()
             hold_seconds = time.perf_counter() - hold_started
             logger.debug(
                 "Released browser lock for tool '%s' after %.3fs",
@@ -183,7 +192,15 @@ class SequentialToolExecutionMiddleware(Middleware):
             lease.release()
             # Hand the browser over now if someone is waiting, rather than
             # holding it for the rest of this process's lifetime.
+            # A handoff close holds back the same cancel and raises its own
+            # once the browser is gone; the one the renewal kept is the one
+            # the request's cancel scope can recognise.
             try:
                 await release_profile_if_idle_or_requested()
+            except asyncio.CancelledError:
+                if cancel is None:
+                    raise
             except Exception:
                 logger.debug("Profile handoff check failed", exc_info=True)
+            if cancel is not None:
+                raise cancel
