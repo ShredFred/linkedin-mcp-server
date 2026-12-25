@@ -65,7 +65,7 @@ def _long_list_page(rows: int, row_kb: int) -> str:
     Synthetic: no LinkedIn markup or data."""
     return f"""<!DOCTYPE html>
 <html lang="en"><body style="margin:0">
-<main id="main" style="height:100vh;overflow:auto"><div id="list"></div></main>
+<main id="main" style="height:100vh;overflow:auto"><div id="list" data-total="{rows}"></div></main>
 <script>
   const store = [];
   let loaded = 0;
@@ -88,14 +88,19 @@ def _long_list_page(rows: int, row_kb: int) -> str:
 
 _LOAD_ALL_JS = """async () => {
   const main = document.getElementById('main');
-  let last = -1;
-  for (;;) {
-    const rows = document.querySelectorAll('[role=listitem]').length;
-    if (rows === last) return rows;
-    last = rows;
+  const list = document.getElementById('list');
+  const total = Number(list.dataset.total);
+  const deadline = performance.now() + 30000;
+  while (list.childElementCount < total && performance.now() < deadline) {
+    const before = list.childElementCount;
     main.scrollTop = main.scrollHeight;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    // A loaded runner can delay the scroll handler beyond a single timer.
+    // Wait for this batch before requesting the next one.
+    while (list.childElementCount === before && performance.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
   }
+  return list.querySelectorAll('[role=listitem]').length;
 }"""
 
 

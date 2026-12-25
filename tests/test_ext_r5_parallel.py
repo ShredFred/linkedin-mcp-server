@@ -91,19 +91,37 @@ async def test_without_the_lock_the_interleaving_is_real():
     assert wrong, "the control must show keystrokes on the wrong thread"
 
 
-def test_every_ext_tool_is_served_behind_the_lock():
+async def test_every_ext_tool_is_served_behind_the_lock(monkeypatch):
     """The middleware has no allow-list: every registered tool passes it."""
     mcp = create_mcp_server()
-    served = set(asyncio.run(_list(mcp)))
+    served = set(await _list(mcp))
     assert {
-        "send_message",
+        "server_version",
         "send_message",
         "get_inbox",
         "delete_own_post",
         "get_feed",
     } <= served
-    src = (_PKG / "sequential_tool_middleware.py").read_text("utf-8")
-    assert "tool_name in" not in src and "if tool_name" not in src
+    from unittest.mock import MagicMock
+
+    middleware = SequentialToolExecutionMiddleware()
+    visited = set()
+
+    async def under_lock(context):
+        assert middleware._lock.locked()
+        visited.add(context.message.name)
+
+    async def check_browser(context, call_next, tool_name):
+        assert tool_name != "server_version"
+        await call_next(context)
+
+    monkeypatch.setattr(middleware, "_run_owning_the_profile", check_browser)
+    for name in served:
+        context = MagicMock()
+        context.message.name = name
+        context.fastmcp_context = None
+        await middleware.on_call_tool(context, under_lock)
+    assert visited == served
 
 
 async def _list(mcp) -> list[str]:

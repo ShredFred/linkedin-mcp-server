@@ -125,7 +125,10 @@ def _prune_old_runs() -> None:
     except FileNotFoundError:
         return
     for entry in runs[: max(len(runs) - (_RUN_TMP_KEEP - 1), 0)]:
-        shutil.rmtree(entry.path, ignore_errors=True)
+        # A long run can be older than several short ones. Only its controller
+        # can declare it finished. Workers may live in other PID namespaces.
+        if (Path(entry.path) / ".finished").is_file():
+            shutil.rmtree(entry.path, ignore_errors=True)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -144,7 +147,14 @@ def pytest_configure(config):
 
     _prune_old_runs()
     os.makedirs(_RUN_TMP_ROOT, exist_ok=True)
-    config.option.basetemp = os.path.join(_RUN_TMP_ROOT, secrets.token_hex(3))
+    root = Path(_RUN_TMP_ROOT) / secrets.token_hex(6)
+    config.option.basetemp = str(root)
+
+    def mark_finished():
+        if root.is_dir():
+            (root / ".finished").touch()
+
+    config.add_cleanup(mark_finished)
 
 
 def pytest_sessionstart(session):
@@ -414,7 +424,12 @@ def ignore_the_developers_environment(monkeypatch):
         for name, value in vars(EnvironmentKeys).items()
         if not name.startswith("_") and isinstance(value, str)
     ]
-    ours = [key for key in os.environ if key.startswith("LINKEDIN")]
+    # The session fixture already used the test-only override to create HOME.
+    ours = [
+        key
+        for key in os.environ
+        if key.startswith("LINKEDIN") and key != _TEST_HOMES_ENV
+    ]
     for key in (*from_the_table, *ours):
         monkeypatch.delenv(key, raising=False)
 

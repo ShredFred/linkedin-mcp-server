@@ -74,9 +74,6 @@ class SequentialToolExecutionMiddleware(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         tool_name = context.message.name
-        # Pure installation metadata has no browser work or throttle record.
-        if tool_name == "server_version":
-            return await call_next(context)
         wait_started = time.perf_counter()
         logger.debug("Waiting for browser lock for tool '%s'", tool_name)
         await self._report_progress(
@@ -95,6 +92,10 @@ class SequentialToolExecutionMiddleware(Middleware):
                 context,
                 message="Browser lock acquired, starting tool",
             )
+            # Serialize local metadata too, without touching the browser lease,
+            # retiring a tab or clearing the preceding call's throttle record.
+            if tool_name == "server_version":
+                return await call_next(context)
             return await self._run_owning_the_profile(context, call_next, tool_name)
 
     def _busy_because(self) -> str | None:
